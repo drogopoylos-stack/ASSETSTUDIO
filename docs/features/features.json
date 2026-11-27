@@ -41,6 +41,41 @@
    ],
    "tests": []
   },
+  "antigravity": {
+   "endpoints": [
+    {
+     "function": "status",
+     "method": "GET",
+     "path": "/api/antigravity/status",
+     "summary": ""
+    },
+    {
+     "function": "models",
+     "method": "GET",
+     "path": "/api/antigravity/models",
+     "summary": ""
+    },
+    {
+     "function": "image",
+     "method": "POST",
+     "path": "/api/antigravity/image",
+     "summary": ""
+    }
+   ],
+   "file": "backend/asset_studio/routers/antigravity.py",
+   "pages": [],
+   "prefixes": [
+    "/api/antigravity"
+   ],
+   "programs": [
+    "agy"
+   ],
+   "purpose": "Google Antigravity CLI (`agy`): its model list, and Nano Banana images for any agent.",
+   "settings": [
+    "cc_graphify"
+   ],
+   "tests": []
+  },
   "app": {
    "endpoints": [
     {
@@ -726,6 +761,48 @@
      "summary": "Fast-forward only, and only with a clean tree."
     },
     {
+     "function": "fetch",
+     "method": "POST",
+     "path": "/api/git/fetch",
+     "summary": "Ask the remote what it has."
+    },
+    {
+     "function": "branches",
+     "method": "GET",
+     "path": "/api/git/branches",
+     "summary": "Local branches with their remote and ahead/behind, then remote-only branches."
+    },
+    {
+     "function": "history",
+     "method": "GET",
+     "path": "/api/git/history",
+     "summary": "This branch's last commits (unpushed ones marked) and what a pull would bring in."
+    },
+    {
+     "function": "switch",
+     "method": "POST",
+     "path": "/api/git/switch",
+     "summary": "Check out another branch; refused with uncommitted changes."
+    },
+    {
+     "function": "new_branch",
+     "method": "POST",
+     "path": "/api/git/branch",
+     "summary": "Make a branch here and switch to it."
+    },
+    {
+     "function": "overview",
+     "method": "GET",
+     "path": "/api/git/overview",
+     "summary": "Every open workspace that is a git repository, one row per repository."
+    },
+    {
+     "function": "pull_all",
+     "method": "POST",
+     "path": "/api/git/pull-all",
+     "summary": "Fast-forward each of these repositories; each keeps every refusal a single pull has."
+    },
+    {
      "function": "github_create",
      "method": "POST",
      "path": "/api/git/github/create",
@@ -734,6 +811,7 @@
    ],
    "file": "backend/asset_studio/routers/git.py",
    "pages": [
+    "dashboard",
     "workspace"
    ],
    "prefixes": [
@@ -744,7 +822,9 @@
    ],
    "purpose": "Source control over HTTP.",
    "settings": [],
-   "tests": []
+   "tests": [
+    "gitops_test.py"
+   ]
   },
   "jobs": {
    "endpoints": [
@@ -1118,6 +1198,49 @@
     "live_tabs_reap_test.py"
    ]
   },
+  "local_servers": {
+   "endpoints": [
+    {
+     "function": "running_now",
+     "method": "GET",
+     "path": "/api/local-servers",
+     "summary": ""
+    },
+    {
+     "function": "stop",
+     "method": "POST",
+     "path": "/api/local-servers/stop",
+     "summary": ""
+    },
+    {
+     "function": "stop_all",
+     "method": "POST",
+     "path": "/api/local-servers/stop-all",
+     "summary": ""
+    },
+    {
+     "function": "autostart",
+     "method": "POST",
+     "path": "/api/local-servers/autostart",
+     "summary": ""
+    }
+   ],
+   "file": "backend/asset_studio/routers/local_servers.py",
+   "pages": [
+    "servers",
+    "settings",
+    "shell"
+   ],
+   "prefixes": [
+    "/api/local-servers"
+   ],
+   "programs": [],
+   "purpose": "Running now: the local servers and MCP helpers on this PC, their RAM, and Stop (local_servers.py).",
+   "settings": [],
+   "tests": [
+    "local_servers_test.py"
+   ]
+  },
   "mcp": {
    "endpoints": [
     {
@@ -1467,7 +1590,8 @@
     "test:contextmeter",
     "test:feedscroll",
     "test:pollshare",
-    "turnbar_test.py"
+    "turnbar_test.py",
+    "window_respawn_test.py"
    ]
   },
   "plans": {
@@ -1533,7 +1657,8 @@
     "subagents_scan_test.py",
     "subagents_visible_test.py",
     "subagents_workflow_test.py",
-    "turnbar_test.py"
+    "turnbar_test.py",
+    "window_respawn_test.py"
    ]
   },
   "polyhaven": {
@@ -1672,6 +1797,7 @@
     "tools"
    ],
    "tests": [
+    "minimax_h3_image_test.py",
     "queue_guard_test.py",
     "test:pollshare",
     "video_test.py"
@@ -1972,6 +2098,12 @@
      "summary": "Is graphify usable, and is a background install running / did it fail — for the toggle UI."
     },
     {
+     "function": "rtk_status",
+     "method": "GET",
+     "path": "/api/rtk/status",
+     "summary": "Is RTK installed (and installing now if the switch is on and it is missing), and what has it saved — for the switch beside Graphify."
+    },
+    {
      "function": "graphify_prebuild",
      "method": "POST",
      "path": "/api/graphify/prebuild",
@@ -2022,7 +2154,8 @@
     "/api"
    ],
    "programs": [
-    "graphify"
+    "graphify",
+    "rtk"
    ],
    "purpose": "App settings + API-key management (keys live in the OS keychain, never on disk in plaintext, and are never returned to the client — only their presence).",
    "settings": [
@@ -2037,6 +2170,7 @@
     "cc_autolearn",
     "cc_graphify",
     "cc_output_style",
+    "cc_rtk",
     "cc_web_tools",
     "plugins",
     "remote",
@@ -2059,6 +2193,7 @@
     "mcp_engine_test.py",
     "queue_guard_test.py",
     "remote_test.py",
+    "rtk_test.py",
     "subagent_notes_test.py",
     "web_tools_test.py"
    ]
@@ -2234,7 +2369,8 @@
     "subagents_workflow_test.py",
     "test:freemem",
     "test:pollshare",
-    "video_test.py"
+    "video_test.py",
+    "window_respawn_test.py"
    ]
   },
   "terminal": {
@@ -2885,7 +3021,8 @@
     "test:needsyou",
     "test:pollshare",
     "test:uiprefs",
-    "video_test.py"
+    "video_test.py",
+    "window_respawn_test.py"
    ],
    "title": "Start, stay up and update"
   },
@@ -2986,7 +3123,8 @@
     "test:sendprefs",
     "test:steer",
     "turnbar_test.py",
-    "web_tools_test.py"
+    "web_tools_test.py",
+    "window_respawn_test.py"
    ],
    "title": "Chat with Claude Code agents"
   },
@@ -3079,6 +3217,7 @@
     "test:engines",
     "test:feeddetail",
     "test:feedscroll",
+    "test:gitmarks",
     "test:models",
     "test:needsyou",
     "test:openmodel",
@@ -3100,7 +3239,9 @@
    "smoke": [
     "/api/worktrees/map"
    ],
-   "tests": [],
+   "tests": [
+    "gitops_test.py"
+   ],
    "title": "Worktrees and git"
   },
   {
@@ -3124,7 +3265,8 @@
     "subagents_scan_test.py",
     "subagents_visible_test.py",
     "subagents_workflow_test.py",
-    "test:agenttokens"
+    "test:agenttokens",
+    "window_respawn_test.py"
    ],
    "title": "Watching agents: subagents and workflows"
   },
@@ -3337,6 +3479,7 @@
    "tests": [
     "delegates_test.py",
     "library_test.py",
+    "minimax_h3_image_test.py",
     "queue_guard_test.py",
     "remote_test.py",
     "test:pollshare",
@@ -3416,6 +3559,7 @@
     "mcp_engine_test.py",
     "queue_guard_test.py",
     "remote_test.py",
+    "rtk_test.py",
     "skill_sync_test.py",
     "skills_test.py",
     "subagent_notes_test.py",
@@ -3426,7 +3570,8 @@
     "test:needsyou",
     "test:settingsswitches",
     "test:skillgroups",
-    "web_tools_test.py"
+    "web_tools_test.py",
+    "window_respawn_test.py"
    ],
    "title": "Settings, keys, skills and what agents are told"
   },
@@ -3478,6 +3623,7 @@
   "dashboard": {
    "areas": [
     "catalog",
+    "git",
     "mission",
     "settings",
     "system"
@@ -3629,6 +3775,7 @@
   },
   "servers": {
    "areas": [
+    "local_servers",
     "services",
     "settings"
    ],
@@ -3645,6 +3792,7 @@
     "codex",
     "engine",
     "live",
+    "local_servers",
     "mission",
     "providers",
     "review",
@@ -3674,6 +3822,7 @@
     "auth",
     "engine",
     "jobs",
+    "local_servers",
     "mission",
     "review",
     "settings",
@@ -3779,6 +3928,7 @@
     "test:engines",
     "test:feeddetail",
     "test:feedscroll",
+    "test:gitmarks",
     "test:models",
     "test:needsyou",
     "test:sendprefs",
@@ -4002,6 +4152,7 @@
   },
   "cc_graphify": {
    "areas": [
+    "antigravity",
     "codex",
     "mcp",
     "settings",
@@ -4127,6 +4278,15 @@
   "cc_review_subagents": {
    "areas": [],
    "defaults": [],
+   "label": ""
+  },
+  "cc_rtk": {
+   "areas": [
+    "settings"
+   ],
+   "defaults": [
+    "True"
+   ],
    "label": ""
   },
   "cc_scene_edit": {
@@ -4993,6 +5153,16 @@
     "pages": [],
     "summary": "THE SHEET HAS TO SAY WHAT IT DID NOT CHECK."
    },
+   "gitops_test.py": {
+    "areas": [
+     "git"
+    ],
+    "modules": [
+     "gitops"
+    ],
+    "pages": [],
+    "summary": "Source control on real, throwaway repositories: fetch, branches, history, switch, and the pull that is now allowed with uncommitted changes — proved never to touch them."
+   },
    "glb_test.py": {
     "areas": [
      "engine",
@@ -5055,6 +5225,12 @@
     ],
     "pages": [],
     "summary": "Does the browser-massacre guard block the right things and nothing else?"
+   },
+   "heredoc_fix_test.py": {
+    "areas": [],
+    "modules": [],
+    "pages": [],
+    "summary": "heredoc_fix: a long quoted heredoc moved to a file gives bash the SAME input."
    },
    "hook_events_test.py": {
     "areas": [
@@ -5232,6 +5408,16 @@
     "pages": [],
     "summary": "Click a page element and send it: the script, the words, and the switch."
    },
+   "local_servers_test.py": {
+    "areas": [
+     "local_servers"
+    ],
+    "modules": [
+     "local_servers"
+    ],
+    "pages": [],
+    "summary": "local_servers: what is listed, what a Stop may touch, and the switches for new sessions."
+   },
    "mcp_engine_test.py": {
     "areas": [
      "live",
@@ -5248,6 +5434,17 @@
     ],
     "pages": [],
     "summary": "The Studio engine over MCP: the catalog, the route, the stdio server and the session flag."
+   },
+   "minimax_h3_image_test.py": {
+    "areas": [
+     "providers"
+    ],
+    "modules": [
+     "models",
+     "providers"
+    ],
+    "pages": [],
+    "summary": "MiniMax H3 Image graph and local ComfyUI contract tests, without network or GPU."
    },
    "model_access_test.py": {
     "areas": [],
@@ -5457,6 +5654,16 @@
     ],
     "pages": [],
     "summary": "What the shared browser is allowed to close."
+   },
+   "rtk_test.py": {
+    "areas": [
+     "settings"
+    ],
+    "modules": [
+     "rtk_tool"
+    ],
+    "pages": [],
+    "summary": "RTK in the Studio: which commands it may shorten, and the hook end to end with the real rtk.exe."
    },
    "scene_api_test.py": {
     "areas": [
@@ -5691,6 +5898,23 @@
     "pages": [],
     "summary": "Can an agent reach a page that blocks it, and does it get told how?"
    },
+   "window_respawn_test.py": {
+    "areas": [
+     "mission",
+     "plans",
+     "system"
+    ],
+    "modules": [
+     "cc_session",
+     "keychain",
+     "mission",
+     "pricing",
+     "spend",
+     "subagents"
+    ],
+    "pages": [],
+    "summary": "D6 (per-conversation context window) and D7 (warn before an expensive respawn)."
+   },
    "workspace_access_test.py": {
     "areas": [
      "workspace"
@@ -5836,6 +6060,13 @@
      "shell"
     ],
     "summary": "FREE NOW IS A BUTTON, SO IT HAS TO BE A BUTTON."
+   },
+   "test:gitmarks": {
+    "areas": [],
+    "pages": [
+     "workspace"
+    ],
+    "summary": "The changed-file marks in the file tree: which entry gets which letter."
    },
    "test:graph": {
     "areas": [],
@@ -6085,5 +6316,8 @@
    }
   }
  },
- "undescribed": []
+ "undescribed": [
+  "antigravity",
+  "local_servers"
+ ]
 }
