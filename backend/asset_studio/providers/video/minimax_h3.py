@@ -96,7 +96,8 @@ class MiniMaxH3Provider(ComfyUnloadMixin, Provider):
     cost_hint = "local GPU; no API charge"
     homepage = "https://docs.comfy.org/tutorials/video/minimax/minimax-h3"
     params = PROMPT_PARAMS + [
-        ProviderParam(name="resolution", label="Resolution", type="select", options=["480P", "768P"], default="480P", group="Video"),
+        ProviderParam(name="resolution", label="Resolution", type="select", options=["480P", "768P"], default="768P", group="Video",
+                      description="768P is the default on a 24 GB card: the 20 GB int8 DiT stays in VRAM. Choose 480P for a fast draft."),
         ProviderParam(name="steps", label="Quality steps", type="int", default=20, min=10, max=40, group="Quality"),
         ProviderParam(name="turbo", label="Turbo (8 steps; lower quality)", type="bool", default=False, group="Quality"),
     ]
@@ -122,7 +123,7 @@ class MiniMaxH3Provider(ComfyUnloadMixin, Provider):
         if not 10 <= steps <= 40:
             raise ValueError("Quality steps must be between 10 and 40.")
         base = comfy_base(ctx)
-        resolution = str(ctx.param("resolution", "480P"))
+        resolution = str(ctx.param("resolution", "768P"))
         turbo = bool(ctx.param("turbo", False))
         with httpx.Client(timeout=120) as http:
             image_path = ctx.first_image()

@@ -87,6 +87,8 @@ eq("an id nobody listed", friendlyModel("claude-zephyr-9"), "zephyr 9");
 section("Codex models, as Codex 0.159 lists them");
 eq("GPT-6.1 Sol", friendlyModel("gpt-6.1-sol"), "GPT-6.1 Sol");
 eq("GPT-6 Astra", friendlyModel("gpt-6-astra"), "GPT-6 Astra");
+eq("GPT-6.2 Sol", friendlyModel("gpt-6.2-sol"), "GPT-6.2 Sol");
+eq("GPT-6.2 Astra", friendlyModel("gpt-6.2-astra"), "GPT-6.2 Astra");
 eq("GPT-5.6 Terra", friendlyModel("gpt-5.6-terra"), "GPT-5.6 Terra");
 eq("GPT-5.5", friendlyModel("gpt-5.5"), "GPT-5.5");
 eq("a two-word suffix", friendlyModel("gpt-5.4-mini-fast"), "GPT-5.4 Mini Fast");

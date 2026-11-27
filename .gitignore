@@ -73,3 +73,8 @@ frontend/dist.old/
 /output/
 /tmp/
 /tools/
+
+# This PC's own scratch: generation test output, PC maintenance scripts, an old UI build backup
+/backend/MINIMAXH3-IMAGEGEN/
+/backend/PC Optimize/
+/frontend/dist.bak-*/

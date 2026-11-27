@@ -280,6 +280,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # ON by default — re-discovery (re-grepping what's already mapped) is the #1 token sink on code
     # projects; toggle off per taste from the chat box.
     "cc_graphify": True,
+    # RTK: compresses the output of test runs, builds, linters and git push/pull before the agent
+    # reads it (rtk_tool.py). ON by default: the commands it touches are the ones whose long output
+    # is noise, and it never touches a read, a search, a diff or a status the agent edits from.
+    "cc_rtk": True,
     # Read a page that refuses robots, and search without an API key. ON by default: a blocked
     # page is invisible otherwise — the agent writes up whatever was not blocked and nothing
     # says a source was missing. Costs one short note in the prompt and nothing when unused.

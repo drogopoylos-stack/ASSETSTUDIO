@@ -15,6 +15,7 @@ import { api } from "../api/client";
 import { useStore } from "../store/useStore";
 import type { ServiceStatus } from "../types";
 import { Section, cls, pollWhileVisible } from "../components/ui";
+import RunningNow from "../components/RunningNow";
 
 export default function Servers() {
   const [services, setServices] = useState<ServiceStatus[]>([]);
@@ -100,6 +101,10 @@ export default function Servers() {
             Start all
           </button>
         </div>
+      </div>
+
+      <div className="card p-4">
+        <RunningNow />
       </div>
 
       {services.map((s) => (

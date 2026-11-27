@@ -19,7 +19,7 @@ coding, and the `studio-sonnet` agent for research.
 | --- | --- | --- |
 | Understand the task, plan, split it, choose the design, integrate, review, test, git | **Opus (you)** | yourself |
 | Code with a clear spec: a module, a function, a bug fix, a refactor in named files, tests | **Codex, `gpt-6.1-terra`, effort `high`** | `codex exec` (below) |
-| Code that a first Codex run got wrong twice, or a hard bug across modules | **Codex, `gpt-6.1-sol`, effort `xhigh`** | the same command with `-m gpt-6.1-sol` |
+| Code that a first Codex run got wrong twice, or a hard bug across modules | **Codex, `gpt-6.2-sol`, effort `xhigh`** | the same command with `-m gpt-6.2-sol` |
 | Research: web, documentation, an API, a library, a file format, a survey of a large codebase | **Sonnet** | Agent tool, `subagent_type: "studio-sonnet"` (do not set `model`) |
 | A change of a few lines, a lookup you can do in one or two tool calls | **you** | no helper |
 
@@ -37,7 +37,7 @@ Do not send code work to Sonnet or research to Codex in this mode. Ask the user 
 4. **Check every result yourself.** Read `report.md`, read the diff, run the tests the brief names. Never
    trust a "done".
 5. **Fix.** A small defect: fix it yourself. A larger one: send the same job a new brief that names the exact
-   failure (the command, the output, the file:line). After two failed tries, use `gpt-6.1-sol` or do it yourself.
+   failure (the command, the output, the file:line). After two failed tries, use `gpt-6.2-sol` or do it yourself.
 6. **Finish.** Run the project's own checks. Report which helper did which part, and what you checked.
 
 ## Codex: how to run a coding job

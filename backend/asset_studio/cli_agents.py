@@ -3,7 +3,7 @@
 WHY THIS FILE EXISTS. Ask the agent for a comic panel and it does not call the Studio's job
 queue: the `/studio` skill runs
 
-    codex exec --skip-git-repo-check -s read-only -m gpt-6.1-sol -- "<prompt>"
+    codex exec --skip-git-repo-check -s read-only -m gpt-6.2-sol -- "<prompt>"
 
 from a Bash tool call, and Codex draws the panel with its own image tool. That is a delegation by
 every measure the Studio cares about — another model, its own prompt, its own bill, two minutes of

@@ -65,6 +65,7 @@
     "test:sculpt": "esbuild tests/sculpt.test.ts --bundle --format=esm --platform=node --outfile=../data/tmp/sculpt.test.mjs --log-level=warning && node ../data/tmp/sculpt.test.mjs",
     "test:sendprefs": "esbuild tests/sendprefs.test.ts --bundle --format=esm --platform=node --outfile=../data/tmp/sendprefs.test.mjs --log-level=warning && node ../data/tmp/sendprefs.test.mjs",
     "test:engineinuse": "esbuild tests/engineinuse.test.ts --bundle --format=esm --platform=node --outfile=../data/tmp/engineinuse.test.mjs --log-level=warning && node ../data/tmp/engineinuse.test.mjs",
+    "test:gitmarks": "esbuild tests/gitmarks.test.ts --bundle --format=esm --platform=node --outfile=../data/tmp/gitmarks.test.mjs --log-level=warning && node ../data/tmp/gitmarks.test.mjs",
     "test:paint": "esbuild tests/paint.test.ts --bundle --format=esm --platform=node --outfile=../data/tmp/paint.test.mjs --log-level=warning && node ../data/tmp/paint.test.mjs"
   },
   "dependencies": {

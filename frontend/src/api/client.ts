@@ -28,6 +28,8 @@ import type {
   EngineProject,
   EngineGen,
   EngineStats,
+  RunningNow,
+  StopResult,
 } from "../types";
 
 // EVERY REQUEST GETS A DEADLINE, because `fetch` has no timeout of its own.
@@ -269,6 +271,9 @@ export const api = {
   remoteForget: () => req<RemoteStatus>("/api/remote/forget", { method: "POST" }),
   graphifyStatus: () =>
     req<{ available: boolean; installing: boolean; error: string; venv: string }>("/api/graphify/status"),
+  rtkStatus: () =>
+    req<{ installed: boolean; installing: boolean; error: string; version: string;
+          saved: { commands?: number; tokens_saved?: number; pct?: number } }>("/api/rtk/status"),
   webStatus: () =>
     req<{ available: boolean; installing: boolean; error: string; venv: string }>("/api/web/status"),
   graphifyPrebuild: (path: string) =>
@@ -576,6 +581,15 @@ export const api = {
     req<ServiceStatus>(`/api/services/${id}/start?wait=${wait}&timeout=${timeout}`,
       { method: "POST", timeoutMs: (timeout + 30) * 1000 }),
   stopService: (id: string) => req<ServiceStatus>(`/api/services/${id}/stop`, { method: "POST" }),
+  // what runs right now: local servers + MCP helpers, their RAM, Stop (local_servers.py)
+  runningNow: () => req<RunningNow>("/api/local-servers"),
+  stopRunning: (ids: string[]) =>
+    req<StopResult>("/api/local-servers/stop", { method: "POST", body: JSON.stringify({ ids }) }),
+  stopAllRunning: (opts: { servers?: boolean; mcp?: boolean } = {}) =>
+    req<StopResult>("/api/local-servers/stop-all", { method: "POST", body: JSON.stringify({ servers: true, mcp: true, ...opts }) }),
+  mcpAutostart: (name: string, source: string, enabled: boolean) =>
+    req<{ ok: boolean; error?: string }>("/api/local-servers/autostart",
+      { method: "POST", body: JSON.stringify({ name, source, enabled }), timeoutMs: 90_000 }),
   startAllServices: (wait = true) =>
     req<ServiceStatus[]>(`/api/services/start-all?wait=${wait}`, { method: "POST" }),
   serviceLogs: (id: string) => req<{ id: string; log: string }>(`/api/services/${id}/logs`),
@@ -612,6 +626,25 @@ export const api = {
   gitCreateRepo: (body: { path: string; name: string; private: boolean; push: boolean }) =>
     req<{ ok: boolean; error?: string; remote?: string; pushed?: boolean }>(
       "/api/git/github/create", { method: "POST", body: JSON.stringify(body) }),
+  gitFetch: (path: string) =>
+    req<{ ok: boolean; error?: string; message?: string; no_remote?: boolean; ahead?: number; behind?: number; fetched_at?: number }>(
+      "/api/git/fetch", { method: "POST", body: JSON.stringify({ path }) }),
+  gitBranches: (path: string) =>
+    req<import("../types").GitBranches>(`/api/git/branches?path=${encodeURIComponent(path)}`),
+  gitHistory: (path: string, n = 30) =>
+    req<import("../types").GitHistory>(`/api/git/history?path=${encodeURIComponent(path)}&n=${n}`),
+  gitSwitch: (path: string, branch: string) =>
+    req<{ ok: boolean; error?: string; message?: string; branch?: string }>(
+      "/api/git/switch", { method: "POST", body: JSON.stringify({ path, branch }) }),
+  gitNewBranch: (path: string, branch: string) =>
+    req<{ ok: boolean; error?: string; message?: string; branch?: string }>(
+      "/api/git/branch", { method: "POST", body: JSON.stringify({ path, branch }) }),
+  gitOverview: (fetch = false) =>
+    req<{ ok: boolean; repos: import("../types").GitRepoRow[]; fetched: number; fetch_errors: number }>(
+      `/api/git/overview${fetch ? "?fetch=true" : ""}`),
+  gitPullAll: (paths: string[]) =>
+    req<{ ok: boolean; pulled: number; refused: number; results: { path: string; ok: boolean; error?: string; message?: string }[] }>(
+      "/api/git/pull-all", { method: "POST", body: JSON.stringify({ paths }) }),
 
   // ---- worktrees: several branches of one repo, open side by side, one agent each ----------
   // A worktree is a folder, and a folder is a workspace — so each one gets its own session,

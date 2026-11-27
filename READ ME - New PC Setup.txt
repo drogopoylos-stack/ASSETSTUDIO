@@ -7,8 +7,8 @@ There are two ways. The installer is the easy one.
 WAY 1  —  The installer (one file, everything inside)
 ------------------------------------------------------
   1. On GitHub, open the repository's "Releases" page and download
-     AssetStudio-Setup-<version>.exe (you must be logged in to GitHub: the
-     repository is private).
+     AssetStudio-Setup-<version>.exe. The repository is public: no GitHub login
+     is needed.
   2. Run it. Windows may say "Windows protected your PC", because the file is not
      code-signed: click "More info", then "Run anyway".
   3. Keep "Install Claude Code" and "Node.js" ticked. Node.js runs web games and
@@ -59,6 +59,12 @@ WHAT COMES WITH IT
     gltf-transform, which the setup installs with npm when Node.js is there.
   * New commands on PATH (claude, graphify, gltf-transform) work at once in the
     Studio and its agents: the Studio reads the PATH from Windows when it starts.
+  * RTK (shorter test, build and git output for agents). The Studio downloads it
+    by itself into %USERPROFILE%\.local\bin from its GitHub release and checks
+    the checksum. Nothing to do.
+  * "What runs" panel: click the RAM reading in the bottom bar. It lists every
+    local server (ComfyUI, Vite, ...) and every MCP helper with its RAM, and has
+    a Stop for each one. The same list is on the Servers page.
 
 
 AFTER INSTALLING
@@ -90,9 +96,12 @@ TOKEN USE AND THE PROMPT CACHE
         often (sessions in bypass-permissions mode only).
     The same place shows each live session: its size, its idle time, when its cache
     expires, and what the guard does next.
-  * "Compact at" (same place) sets where new sessions compact. The "1M context"
-    switch (Settings -> Planning & review) sets how large a conversation can grow. A
-    smaller context costs less on every request, and the agent remembers less.
+  * "Compact at" (same place) sets where new sessions compact (default 400k). The
+    "1M context" switch (Settings -> Planning & review) is only the DEFAULT for new
+    chats. Each conversation chooses its window when it starts, in the chat box:
+    "Use setting", "1M context - full window" (no compact cap, for big jobs) or
+    "200k only". A smaller context costs less on every request, and the agent
+    remembers less.
   * Effort costs tokens two times: as output, and again on every later request,
     because the thinking of earlier turns stays in the conversation. Subagents use the
     session's effort. Keep X-High for hard work.
@@ -110,6 +119,37 @@ PowerShell). ComfyUI models (TripoSplat, Hunyuan3D, TRELLIS.2, TripoSG, SF3D,
 FLUX/Qwen): install ComfyUI (https://www.comfy.org), set tools.comfyui_url in
 Settings, then add each model's node + workflow. Settings -> "Local generators" lists
 every model, its VRAM, and the workflow filename to save.
+MiniMax H3 images (local, through ComfyUI): download the weights with
+    python backend\install_h3_models.py "PATH_TO_COMFYUI"
+It resumes a broken download and checks each file's SHA-256.
+
+
+OPTIONAL  -  Other agent engines
+--------------------------------
+  * Codex CLI: the setup installs it when Node.js is there (skip it with -NoCodex).
+    Log in once: type  codex  in a terminal.
+  * Gemini CLI: put the Gemini key in Settings -> Keys. Without it Gemini stops
+    with "Please set an Auth method".
+  * Antigravity CLI (agy): install it from Google and sign in once. The Studio
+    finds it in its own install folder. It also makes images (Nano Banana) with
+    no Gemini API key.
+
+
+OPTIONAL  -  Blender (agents drive a live Blender)
+--------------------------------------------------
+The MCP servers in %USERPROFILE%\.claude.json (Blender, DaVinci Resolve, Fusion,
+PhotoCraft) do NOT travel with the installer. Set up Blender on the new PC:
+  1. Install Blender (4.x or 5.x) and uv (https://docs.astral.sh/uv/).
+  2. In PowerShell, run:
+         $env:PYTHONIOENCODING="utf-8"; uvx mcp-for-blender setup
+     It adds the server to Claude Code and installs and enables the addon.
+     Without the first part, Windows stops the command with a UnicodeEncodeError.
+  3. In Blender: 3D Viewport sidebar (N) -> MCP for Blender -> Connect to MCP
+     server. The connection uses localhost:9876.
+  4. To update later:  $env:PYTHONIOENCODING="utf-8"; uvx mcp-for-blender update
+     Then restart Blender, or disable and enable the addon again.
+  The Studio's 3D skills (forge-director, threejs-asset-forge, stoneforge,
+  modular-asset-kit, img2threejs, local-image-to-3d) come with the Studio.
 
 
 Tray icon (right-click) gives you:

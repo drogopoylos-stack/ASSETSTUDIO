@@ -74,6 +74,7 @@ function PaneLoading({ label }: { label: string }) {
   return <div className="flex-1 min-h-0 flex items-center justify-center text-xs text-muted/60">{label}</div>;
 }
 import { GitPanel } from "../components/GitPanel";
+import { GitMarksContext, markLook, markOf, useGitMarks, useMarks } from "../components/gitMarks";
 import { SubAgentPanel } from "../components/SubAgentPanel";
 import { SkillsBrowser, useSkills } from "../components/SkillsBrowser";
 import { buildTree, WorkspaceTree } from "../components/WorkspaceTree";
@@ -320,6 +321,7 @@ export default function Workspace() {
   }, [feedId]);
   const togglePin = (r: WorkspaceRoot) => setPinned((ps) => { const k = wsNorm(r.path); const next = ps.includes(k) ? ps.filter((x) => x !== k) : [...ps, k]; try { localStorage.setItem("ws-pinned", JSON.stringify(next)); } catch { /* ignore */ } return next; });
   const [showTree, setShowTree] = useState(() => localStorage.getItem("ws-showtree") !== "0");
+  const gitMarks = useGitMarks(showTree ? activeRoot?.path : undefined, reloadKey);
   const toggleTree = () => setShowTree((v) => { const n = !v; try { localStorage.setItem("ws-showtree", n ? "1" : "0"); } catch { /* ignore */ } return n; });
   // per-workspace status: working (spinner) / done-unseen (green tick) / idle (grey)
   const [busyMap, setBusyMap] = useState<Record<string, boolean>>({});
@@ -2500,8 +2502,10 @@ click to switch workspace` : "choose a workspace"}>
                 {activeRoot ? `drop to import into ${activeRoot.name}` : "drop a folder to open it as a workspace"}
               </div>
             )}
+            <GitMarksContext.Provider value={gitMarks}>
             {rootEntries.map((e) => <TreeNode key={e.path} entry={e} depth={0} onOpen={openFile} activePath={activePath}
               onContext={(entry, x, y) => setMenu({ entry, x, y })} onDropImport={importDrop} nonce={reloadKey} />)}
+            </GitMarksContext.Provider>
             {rootEntries.length === 0 && <div className="text-xs text-muted px-2 py-3">empty</div>}
           </div>
           )}
@@ -2677,6 +2681,7 @@ function TreeNode({ entry, depth, onOpen, activePath, onContext, onDropImport, n
   const [children, setChildren] = useState<TreeEntry[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const look = markLook(markOf(entry.path, entry.is_dir, useMarks()));
   async function loadChildren() {
     setLoading(true);
     try { setChildren((await api.wsTree(entry.path)).entries); } catch { setChildren([]); } finally { setLoading(false); }
@@ -2703,7 +2708,10 @@ function TreeNode({ entry, depth, onOpen, activePath, onContext, onDropImport, n
         onDrop={entry.is_dir ? (e) => { e.preventDefault(); e.stopPropagation(); setDragOver(false); onDropImport(entry.path, e.dataTransfer); } : undefined}>
         {entry.is_dir ? (open ? <ChevronDown size={13} className="shrink-0 text-muted" /> : <ChevronRight size={13} className="shrink-0 text-muted" />) : <span className="w-[13px] shrink-0" />}
         {entry.is_dir ? (open ? <FolderOpen size={14} className="shrink-0 text-warn" /> : <Folder size={14} className="shrink-0 text-warn" />) : <FileIcon size={14} className="shrink-0 text-muted" />}
-        <span className="truncate text-[13px]">{entry.name}</span>
+        <span className={cls("truncate text-[13px]", look && look.letter !== "●" && look.cls)}>{entry.name}</span>
+        {look && (
+          <span className={cls("ml-auto pr-1.5 shrink-0 text-[11px] font-mono", look.cls)} title={look.title}>{look.letter}</span>
+        )}
       </div>
       {open && entry.is_dir && (
         <div>

@@ -52,6 +52,7 @@ from .routers import mcp as mcp_router
 from .routers import codex as codex_router
 from .routers import deepseek_creator as deepseek_creator_router
 from .routers import antigravity as antigravity_router
+from .routers import local_servers as local_servers_router
 from .routers import ws
 from .system_stats import collect
 
@@ -75,7 +76,8 @@ for r in (system.router, providers.router, jobs.router, catalog.router,
           web_router.router, live_router.router, live_stream_router.router, engine_router.router,
           tools_router.router, mcp_router.router, codex_router.router, polyhaven_router.router,
           refs_router.router, polypizza_router.router, gamemodel_router.router,
-          deepseek_creator_router.router, antigravity_router.router, ws.router):
+          deepseek_creator_router.router, antigravity_router.router, local_servers_router.router,
+          ws.router):
     app.include_router(r)
 
 

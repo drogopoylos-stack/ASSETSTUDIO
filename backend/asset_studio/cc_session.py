@@ -4222,6 +4222,19 @@ def _btw_settings_file(project_id: str) -> Path:
         # microseconds for a command that is not a search, so the cost is one process spawn.
         pre.append({"matcher": "Grep|Read|Glob|Bash|PowerShell|WebFetch|WebSearch", "hooks": [
             {"type": "command", "command": f'"{sys.executable}" "{gh}"', "timeout": 8}]})
+    # RTK: shorter output from test runs, builds and git pushes (rtk_tool.py says which commands,
+    # and why only those). Off, or not installed yet, means no hook at all.
+    # NOT in _prompt_switches on purpose: that tuple's length is a contract, and a longer one would
+    # respawn every live session (a cache WRITE) once. The switch rides the next natural spawn.
+    if settings.get("cc_rtk", True):
+        from . import rtk_tool
+        rx = rtk_tool.exe()
+        if rx:
+            rh = Path(__file__).resolve().parent / "rtk_hook.py"
+            pre.append({"matcher": "Bash", "hooks": [
+                {"type": "command", "command": f'"{sys.executable}" "{rh}" "{rx}"', "timeout": 8}]})
+        else:
+            rtk_tool.ensure_async()
     cfg: dict = {"hooks": {"PreToolUse": pre, "PostToolUse": entry}}
     # Compaction and phase events. Both answer a question the transcript answers too late: after a
     # /compact its newest assistant turn is still the PRE-compact one, and the task store's files

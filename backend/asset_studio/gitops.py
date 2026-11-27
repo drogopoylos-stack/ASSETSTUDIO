@@ -36,8 +36,10 @@ def _git(path: str, args: list[str], timeout: float = _TIMEOUT) -> tuple[bool, s
     """
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
     try:
+        # UTF-8 explicitly: git writes commit messages and paths in UTF-8, and `text=True` alone
+        # decodes with the Windows code page — "Sugar Shot — candy" came out "Sugar Shot â€" candy".
         r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True,
-                           timeout=timeout, env=env)
+                           encoding="utf-8", errors="replace", timeout=timeout, env=env)
     except FileNotFoundError:
         return False, "git is not installed, or not on PATH"
     except subprocess.TimeoutExpired:
@@ -197,20 +199,288 @@ def push(path: str, set_upstream: bool = True) -> dict:
 
 def pull(path: str) -> dict:
     """Fast-forward only. A pull that would need a merge commit stops and says so, rather than
-    creating one you did not ask for in a workspace an agent is editing."""
+    creating one you did not ask for in a workspace an agent is editing.
+
+    Uncommitted changes no longer block it (2026-11-22). The workspaces here are nearly never
+    clean — an agent is always mid-edit — so "commit first" meant the button never worked. A
+    fast-forward cannot lose local work: git itself refuses, and names the files, when an
+    incoming commit touches a file you changed or would overwrite an untracked one. That refusal
+    is the safety; the clean-tree rule only duplicated it, far more bluntly."""
     st = status(path)
     if not st.get("ok"):
         return st
     if not st["upstream"]:
         return {"ok": False, "error": "This branch has no upstream yet — push it first."}
-    if not st["clean"]:
-        return {"ok": False, "error":
-                "There are uncommitted changes here. Commit them first, so a pull cannot land "
-                "on top of work that is not saved."}
+    if st["conflicts"]:
+        return {"ok": False, "error": f"{st['conflicts']} file(s) have merge conflicts. Resolve them first."}
     ok, out = _git(path, ["pull", "--ff-only"], timeout=_NET_TIMEOUT)
     if not ok:
+        if "would be overwritten" in out:
+            files = [ln.strip() for ln in out.splitlines() if ln.startswith(("\t", "    "))]
+            return {"ok": False, "files": files, "error":
+                    "The pull stopped: the incoming commits change files that you also changed here"
+                    + (" (" + ", ".join(files[:6]) + ("…" if len(files) > 6 else "") + ")" if files else "")
+                    + ". Nothing was changed. Commit those files first, then pull again."}
+        if "Not possible to fast-forward" in out or "diverg" in out:
+            return {"ok": False, "error":
+                    f"The branch has diverged: {st['ahead']} commit(s) here, {st['behind']} there. "
+                    "A fast-forward is not possible. Merge or rebase in a terminal."}
         return {"ok": False, "error": out}
-    return {"ok": True, "message": out}
+    return {"ok": True, "message": out or "Already up to date."}
+
+
+# --- fetch, branches, history ------------------------------------------------
+
+def fetch(path: str) -> dict:
+    """Ask every remote what it has. Changes no file and no local branch: only the
+    remote-tracking refs (origin/main …), which is what "behind" is counted against. Without it
+    "behind" is whatever it was at the last pull, and 0 behind can be days out of date."""
+    ok, gd = _git(path, ["rev-parse", "--git-dir"])
+    if not ok:
+        return {"ok": False, "error": "This folder is not a git repository."}
+    ok_r, remotes = _git(path, ["remote"])
+    if not ok_r or not remotes.strip():
+        return {"ok": False, "no_remote": True, "error": "This repository has no remote to fetch from."}
+    ok, out = _git(path, ["fetch", "--all", "--prune", "--quiet"], timeout=60.0)
+    if not ok:
+        return {"ok": False, "error": out}
+    st = status(path)
+    return {"ok": True, "message": "Fetched.", "ahead": st.get("ahead", 0), "behind": st.get("behind", 0),
+            "fetched_at": _fetched_at(path)}
+
+
+def _fetched_at(path: str) -> float:
+    """When this repository last talked to its remote: the time of .git/FETCH_HEAD, or 0."""
+    ok, gd = _git(path, ["rev-parse", "--git-common-dir"])
+    if not ok:
+        return 0.0
+    p = Path(gd if os.path.isabs(gd) else os.path.join(path, gd)) / "FETCH_HEAD"
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _track(s: str) -> tuple[int, int, bool]:
+    """'[ahead 2, behind 3]' -> (2, 3, False); '[gone]' -> (0, 0, True)."""
+    a = re.search(r"ahead (\d+)", s or "")
+    b = re.search(r"behind (\d+)", s or "")
+    return (int(a.group(1)) if a else 0, int(b.group(1)) if b else 0, "gone" in (s or ""))
+
+
+def branch_list(path: str, limit: int = 120) -> dict:
+    """Local branches with their remote and how far apart they are, newest first; then the
+    remote branches that have no local copy yet. One git call for all of them."""
+    ok, gd = _git(path, ["rev-parse", "--git-dir"])
+    if not ok:
+        return {"ok": False, "error": "This folder is not a git repository.", "local": [], "remote": []}
+    fmt = "%1f".join(["%(refname)", "%(refname:short)", "%(upstream:short)", "%(upstream:track)",
+                      "%(committerdate:relative)", "%(committerdate:unix)", "%(subject)",
+                      "%(objectname:short)", "%(HEAD)", "%(authorname)"])
+    ok, out = _git(path, ["for-each-ref", "--sort=-committerdate", f"--format={fmt}",
+                          "refs/heads", "refs/remotes"])
+    if not ok:
+        return {"ok": False, "error": out, "local": [], "remote": []}
+    # A branch checked out in another worktree cannot be switched to here; say where it is.
+    taken: dict = {}
+    ok_w, wt = _git(path, ["worktree", "list", "--porcelain"])
+    cur_path = ""
+    for line in (wt.splitlines() if ok_w else []):
+        if line.startswith("worktree "):
+            cur_path = line[9:].strip()
+        elif line.startswith("branch refs/heads/"):
+            taken[line[18:].strip()] = cur_path
+    ok_t, top = _git(path, ["rev-parse", "--show-toplevel"])
+    here = os.path.normcase(os.path.normpath(top)) if ok_t else ""
+    local, remote, tracked = [], [], set()
+    for line in out.splitlines():
+        f = (line.split("\x1f") + [""] * 10)[:10]
+        ref, short, up, track, when, ts, subj, sha, head, who = f
+        if ref.startswith("refs/heads/"):
+            a, b, gone = _track(track)
+            if up:
+                tracked.add(up)
+            where = taken.get(short, "")
+            other = where and os.path.normcase(os.path.normpath(where)) != here
+            local.append({"name": short, "upstream": up, "ahead": a, "behind": b, "gone": gone,
+                          "when": when, "ts": int(ts or 0), "subject": subj, "sha": sha,
+                          "author": who, "current": head == "*",
+                          "worktree": where if other else ""})
+        elif ref.startswith("refs/remotes/") and not ref.endswith("/HEAD"):
+            remote.append({"name": short, "when": when, "ts": int(ts or 0), "subject": subj,
+                           "sha": sha, "author": who})
+    local = local[:limit]
+    remote = [r for r in remote if r["name"] not in tracked][:limit]
+    return {"ok": True, "local": local, "remote": remote, "fetched_at": _fetched_at(path)}
+
+
+def history(path: str, n: int = 30) -> dict:
+    """The last commits of this branch, each marked if it is not on the remote yet; and the
+    commits on the remote that a pull would bring in."""
+    ok, gd = _git(path, ["rev-parse", "--git-dir"])
+    if not ok:
+        return {"ok": False, "error": "This folder is not a git repository.", "commits": [], "incoming": []}
+    fmt = "%h%x1f%s%x1f%cr%x1f%an%x1f%D%x1f%ct"
+
+    def parse(out: str) -> list:
+        rows = []
+        for line in out.splitlines():
+            h, s, w, a, refs, ts = (line.split("\x1f") + [""] * 6)[:6]
+            rows.append({"hash": h, "subject": s, "when": w, "author": a, "ts": int(ts or 0),
+                         "refs": [r.strip() for r in refs.split(",") if r.strip()]})
+        return rows
+
+    ok, out = _git(path, ["log", f"-n{int(n)}", f"--format={fmt}"])
+    commits = parse(out) if ok else []
+    ok_u, up = _git(path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
+    incoming, unpushed = [], set()
+    if ok_u and up:
+        ok_i, inc = _git(path, ["log", f"-n{int(n)}", f"--format={fmt}", f"HEAD..{up}"])
+        incoming = parse(inc) if ok_i else []
+        ok_p, outp = _git(path, ["rev-list", "--abbrev-commit", f"{up}..HEAD"])
+        unpushed = set(outp.split()) if ok_p else set()
+    for c in commits:
+        c["unpushed"] = bool(unpushed) and any(c["hash"].startswith(u) or u.startswith(c["hash"]) for u in unpushed)
+    return {"ok": True, "upstream": up if ok_u else "", "commits": commits, "incoming": incoming}
+
+
+_BRANCH_RE = re.compile(r"^(?!/)(?!.*\.\.)(?!.*//)(?!.*@\{)[A-Za-z0-9._/-]+(?<![./])$")
+
+
+def switch(path: str, branch: str) -> dict:
+    """Check out another branch. Refused with uncommitted changes: in a workspace an agent edits,
+    a switch would carry its half-done work onto a branch nobody meant it for."""
+    name = (branch or "").strip()
+    if not name or not _BRANCH_RE.match(name):
+        return {"ok": False, "error": f"'{name}' is not a valid branch name."}
+    st = status(path)
+    if not st.get("ok"):
+        return st
+    if not st["clean"]:
+        n = st["staged"] + st["unstaged"] + st["untracked"]
+        return {"ok": False, "error":
+                f"There are {n} uncommitted change(s) here. Commit them first: a switch would carry "
+                "them onto the other branch."}
+    ok_l, _ = _git(path, ["show-ref", "--verify", "--quiet", f"refs/heads/{name}"])
+    if ok_l:
+        ok, out = _git(path, ["switch", name])
+    else:
+        ok_r, _ = _git(path, ["show-ref", "--verify", "--quiet", f"refs/remotes/{name}"])
+        if not ok_r:
+            return {"ok": False, "error": f"There is no branch '{name}'."}
+        ok, out = _git(path, ["switch", "--track", name])
+    if not ok:
+        return {"ok": False, "error": out}
+    _, now = _git(path, ["branch", "--show-current"])
+    return {"ok": True, "branch": now, "message": f"Now on {now}."}
+
+
+def create_branch(path: str, name: str) -> dict:
+    """A new branch from here, and switch to it. Uncommitted changes come along, which is the
+    point: "this work should be on its own branch" is the usual reason to make one."""
+    n = (name or "").strip()
+    if not n or not _BRANCH_RE.match(n):
+        return {"ok": False, "error": f"'{n}' is not a valid branch name."}
+    ok, gd = _git(path, ["rev-parse", "--git-dir"])
+    if not ok:
+        return {"ok": False, "error": "This folder is not a git repository."}
+    ok_l, _ = _git(path, ["show-ref", "--verify", "--quiet", f"refs/heads/{n}"])
+    if ok_l:
+        return {"ok": False, "error": f"A branch '{n}' already exists. Switch to it instead."}
+    ok, out = _git(path, ["switch", "-c", n])
+    if not ok:
+        return {"ok": False, "error": out}
+    return {"ok": True, "branch": n, "message": f"Created {n} and switched to it."}
+
+
+# --- every workspace at once ------------------------------------------------
+
+def quick(path: str) -> dict:
+    """One repository in one `git status`: branch, upstream, ahead/behind, changed files.
+    `--porcelain=v2 --branch` carries all of it; the full status() costs nine calls."""
+    ok, out = _git(path, ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"])
+    if not ok:
+        return {"is_repo": False}
+    r = {"is_repo": True, "branch": "", "upstream": "", "ahead": 0, "behind": 0, "changed": 0,
+         "conflicts": 0, "detached": False}
+    for line in out.splitlines():
+        if line.startswith("# branch.head "):
+            h = line[14:].strip()
+            r["detached"] = h == "(detached)"
+            r["branch"] = "detached" if r["detached"] else h
+        elif line.startswith("# branch.upstream "):
+            r["upstream"] = line[18:].strip()
+        elif line.startswith("# branch.ab "):
+            m = re.match(r"\+(\d+) -(\d+)", line[12:].strip())
+            if m:
+                r["ahead"], r["behind"] = int(m.group(1)), int(m.group(2))
+        elif line and not line.startswith("#"):
+            r["changed"] += 1
+            if line.startswith("u "):
+                r["conflicts"] += 1
+    ok_t, top = _git(path, ["rev-parse", "--show-toplevel"])
+    r["top"] = os.path.normpath(top) if ok_t else os.path.normpath(path)
+    ok_l, last = _git(path, ["log", "-1", "--format=%cr%x1f%s%x1f%ct"])
+    if ok_l and last:
+        w, s, ts = (last.split("\x1f") + ["", "", ""])[:3]
+        r["last"] = {"when": w, "subject": s, "ts": int(ts or 0)}
+    ok_r, remote = _git(path, ["remote", "get-url", "origin"])
+    r["remote"] = remote if ok_r else ""
+    r["host"] = _host_of(r["remote"])
+    r["fetched_at"] = _fetched_at(path)
+    return r
+
+
+def overview(roots: list, fetch_first: bool = False) -> dict:
+    """Every workspace that is a git repository, one row per repository (a workspace that is a
+    subfolder of another's repo joins that row). With `fetch_first`, every repo with a remote is
+    fetched first, eight at a time, so "behind" is true right now."""
+    from concurrent.futures import ThreadPoolExecutor
+    paths = [r.get("path", "") for r in roots if r.get("path")]
+    names = {r.get("path", ""): r.get("name", "") for r in roots}
+    with ThreadPoolExecutor(max_workers=min(16, max(1, len(paths)))) as pool:
+        infos = list(pool.map(quick, paths))
+    repos: dict = {}
+    for p, i in zip(paths, infos):
+        if not i.get("is_repo"):
+            continue
+        key = os.path.normcase(i["top"])
+        row = repos.get(key)
+        if row:
+            row["workspaces"].append({"name": names.get(p, ""), "path": p})
+            continue
+        repos[key] = {**i, "path": i["top"], "name": os.path.basename(i["top"]) or i["top"],
+                      "workspaces": [{"name": names.get(p, ""), "path": p}]}
+    fetched = errors = 0
+    if fetch_first:
+        targets = [r for r in repos.values() if r.get("remote")]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            res = list(pool.map(lambda r: _git(r["path"], ["fetch", "--all", "--prune", "--quiet"], timeout=45.0), targets))
+        for r, (ok, out) in zip(targets, res):
+            if ok:
+                fetched += 1
+            else:
+                errors += 1
+                r["fetch_error"] = out[:300]
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            again = list(pool.map(quick, [r["path"] for r in targets]))
+        for r, i in zip(targets, again):
+            if i.get("is_repo"):
+                r.update({k: i[k] for k in ("branch", "upstream", "ahead", "behind", "changed",
+                                            "conflicts", "fetched_at") if k in i})
+    rows = sorted(repos.values(), key=lambda r: (-(r["behind"] > 0), -(r["ahead"] > 0), r["name"].lower()))
+    return {"ok": True, "repos": rows, "fetched": fetched, "fetch_errors": errors}
+
+
+def pull_all(paths: list) -> dict:
+    """Fast-forward every given repository that is behind and has nothing of its own to merge.
+    Each one goes through pull(), so each keeps every refusal pull() has."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        res = list(pool.map(pull, paths))
+    out = [{"path": p, **r} for p, r in zip(paths, res)]
+    return {"ok": True, "results": out, "pulled": sum(1 for r in out if r.get("ok")),
+            "refused": sum(1 for r in out if not r.get("ok"))}
 
 
 # --- GitHub ---------------------------------------------------------------

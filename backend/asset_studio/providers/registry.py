@@ -32,6 +32,7 @@ _SPECS: list[tuple[str, str]] = [
     ("image.placeholder", "PlaceholderImageProvider"),
     ("image.comfyui", "ComfyUIImageProvider"),
     ("image.comfy_workflow", "ComfyWorkflowImageProvider"),
+    ("image.minimax_h3_image", "MiniMaxH3ImageProvider"),
     ("image.local_diffusers", "DiffusersImageProvider"),
     ("image.nanobanana", "NanoBananaProvider"),
     ("image.openai_image", "OpenAIImageProvider"),

@@ -18,6 +18,7 @@ import {
   MessageSquarePlus,
   Mic,
   Network,
+  Scissors,
   Paperclip,
   Send,
   SlidersHorizontal,
@@ -88,7 +89,7 @@ const FAST_MODELS = /^(claude-)?opus(-|$)|^claude-opus-|^opus$/i;
 // An engine the user added in Settings → Models. It runs the same Claude Code loop, so it gets the
 // same effort / mode / thinking controls; only the model list comes from the provider.
 const isAltEngine = (a: AgentInfo | null) => !!a && (a.custom || a.id === "kimi" || a.id === "qwen");
-// Codex (OpenAI) lists its own models, and each model its own efforts (low … ultra on GPT-6.1 Sol),
+// Codex (OpenAI) lists its own models, and each model its own efforts (low … ultra on GPT-6.2 Sol),
 // read from the installed CLI through /api/codex/models (CodexPanel.tsx). A fixed list here went
 // stale: it offered gpt-5-codex and o3, which Codex no longer has, and none of the GPT-6 models.
 // stable empty reference — returning a fresh [] from a zustand selector makes
@@ -252,6 +253,9 @@ export function ChatComposer({
   const [rChannel, setRChannel] = useState("");
   const [memory, setMemory] = useState(() => localStorage.getItem("cc-memory") !== "0");
   const [graphify, setGraphify] = useState(() => localStorage.getItem("cc-graphify") === "1");
+  // RTK: shorter test, build and git-push output for the agent (backend rtk_tool.py). On by default.
+  const [rtk, setRtk] = useState(() => localStorage.getItem("cc-rtk") !== "0");
+  const [rtkStatus, setRtkStatus] = useState<Awaited<ReturnType<typeof api.rtkStatus>> | null>(null);
   const [webTools, setWebTools] = useState(() => localStorage.getItem("cc-web-tools") !== "0");
   const [webStatus, setWebStatus] = useState<{ available: boolean; installing: boolean; error: string } | null>(null);
   // Fast mode — Opus with faster output (NOT a smaller model). Opus-only: the CLI reports it
@@ -433,6 +437,7 @@ export function ChatComposer({
       own("cc_autolearn", "cc-autolearn", setAutolearn);
       own("cc_memory", "cc-memory", setMemory);
       own("cc_graphify", "cc-graphify", setGraphify);
+      own("cc_rtk", "cc-rtk", setRtk);
       own("cc_web_tools", "cc-web-tools", setWebTools);
     }).catch(() => {});
     // BOOST is its own endpoint rather than one of the note switches, because turning it on
@@ -1065,6 +1070,12 @@ export function ChatComposer({
     api.updateSettings({ cc_graphify: v }).catch(() => {});
     toast(v ? "Graphify ON — I'll use the code knowledge-graph for search (takes effect next message)" : "Graphify OFF", v ? "ok" : "info");
   }
+  function toggleRtk() {
+    const v = !rtk;
+    setRtk(v); localStorage.setItem("cc-rtk", v ? "1" : "0");
+    api.updateSettings({ cc_rtk: v }).catch(() => {});
+    toast(v ? "RTK ON — shorter test, build and git-push output (takes effect when the chat session next starts)" : "RTK OFF (takes effect when the chat session next starts)", v ? "ok" : "info");
+  }
   function toggleWebTools() {
     const v = !webTools;
     setWebTools(v); localStorage.setItem("cc-web-tools", v ? "1" : "0");
@@ -1139,6 +1150,15 @@ export function ChatComposer({
     f(); iv = window.setInterval(() => { if (!document.hidden) f(); }, 4000);
     return () => { alive = false; window.clearInterval(iv); };
   }, [webTools]);
+  // While RTK is on, read whether it is installed (the backend installs it if not) and what it saved.
+  useEffect(() => {
+    if (!rtk || !cfg) { if (!rtk) setRtkStatus(null); return; }
+    let alive = true;
+    const f = () => api.rtkStatus().then((s) => { if (alive) setRtkStatus(s); }).catch(() => {});
+    f();
+    const iv = window.setInterval(() => { if (!document.hidden) f(); }, 5000);
+    return () => { alive = false; window.clearInterval(iv); };
+  }, [rtk, cfg]);
   // While Graphify is on, poll its real install/health so the toggle can show installing…/ready/failed.
   // Stops polling once it's settled (available and not installing).
   useEffect(() => {
@@ -1481,6 +1501,28 @@ export function ChatComposer({
                 </span>
               </span>
               <span className={cls("ml-auto flex items-center h-5 w-9 rounded-full transition-colors px-0.5 shrink-0", graphify ? "bg-brand-600 justify-end" : "bg-line justify-start")}>
+                <span className="h-4 w-4 rounded-full bg-white shadow" />
+              </span>
+            </button>
+            {/* RTK — compresses test / build / git-push output before the agent reads it. Never a
+                read, a search, a diff or a status: those stay exact (backend rtk_tool.py). */}
+            <button className="w-full flex items-center gap-2 rounded-md border border-line bg-panel2/40 px-2 py-1.5 hover:bg-panel2" onClick={toggleRtk}
+              title="RTK shortens the output of test runs, builds, type checks, linters, installs and git add/commit/push/pull. Failures stay in full. File reads, searches, diffs and git status are never touched.">
+              <Scissors size={14} className={cls("shrink-0", rtk ? "text-brand" : "text-muted/60")} />
+              <span className="text-left">
+                <span className={cls("block text-xs font-medium", !rtk && "text-muted")}>RTK</span>
+                <span className={cls("block text-[10px] leading-tight",
+                  rtk && rtkStatus?.error ? "text-danger/80"
+                  : rtk && rtkStatus?.installing ? "text-warn/90" : "text-muted/70")}>
+                  {rtk && rtkStatus?.installing ? "installing RTK…"
+                    : rtk && rtkStatus?.error ? `install failed — ${rtkStatus.error.slice(0, 42)}`
+                    : rtk && rtkStatus?.installed && (rtkStatus.saved?.tokens_saved || 0) > 0
+                      ? `saved ${(rtkStatus.saved.tokens_saved! / 1000).toFixed(1)}k tokens · ${rtkStatus.saved.commands} commands`
+                    : rtk && rtkStatus?.installed ? "ready · shorter test & build output"
+                    : "shorter test & build output"}
+                </span>
+              </span>
+              <span className={cls("ml-auto flex items-center h-5 w-9 rounded-full transition-colors px-0.5 shrink-0", rtk ? "bg-brand-600 justify-end" : "bg-line justify-start")}>
                 <span className="h-4 w-4 rounded-full bg-white shadow" />
               </span>
             </button>

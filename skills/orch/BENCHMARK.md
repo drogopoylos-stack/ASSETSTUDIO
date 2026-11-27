@@ -43,3 +43,5 @@ Health on 2026-10-30:
 - OK: all 4 Claude models, all GPT models except Astra (not tested), DeepSeek V4.1 Flash on RIVER.
 - Not available: DeepSeek V4 Pro (RIVER does not serve it); Gemini CLI (no login);
   MiniMax chat (no provider configured; only MiniMax video providers exist); nanobanana and OpenAI image API (no keys).
+
+> 2026-11-18: GPT-6.2 Sol replaced GPT-6.1 Sol in the routing tables. The rows above measured GPT-6.1 Sol; GPT-6.2 Sol and GPT-6.2 Astra are not benchmarked yet.

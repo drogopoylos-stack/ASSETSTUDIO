@@ -30,6 +30,7 @@ import AssetCard from "../components/AssetCard";
 import { Bar, Empty, Section, Spinner, cls, fmtCost, pollWhileVisible, useSticky } from "../components/ui";
 import CostPanel from "../components/CostPanel";
 import PlanPanel from "../components/PlanPanel";
+import RepoOverview from "../components/RepoOverview";
 
 interface Summary {
   total_assets: number;
@@ -384,6 +385,9 @@ export default function Dashboard() {
           ))}
         </div>
       </Section>
+
+      {/* Repositories: branch, ahead / behind, fetch all, pull the ones only behind */}
+      <RepoOverview />
 
       {/* Provider readiness */}
       <Section

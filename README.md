@@ -155,6 +155,16 @@ itself. It is never left leaking — twelve copies of one WebGL game were once f
 2.5 GB of VRAM for tabs nobody could see, and the sweep that fixes that knows which tabs belong to
 other people's agents and must not be touched.
 
+**What runs, and a Stop for it.** Click the RAM reading in the bottom bar. The panel lists every
+local server (ComfyUI, a Vite server a session started, another backend) and every MCP helper
+(Blender, DaVinci, Fusion, PhotoCraft, the Discord browser, Codex's tools), with the RAM of each
+and who started it. Each row has a Stop; **Stop all** stops everything except the Studio itself.
+Every Claude session starts one copy of each MCP server in `~/.claude.json`, and every Codex
+thread starts its own, so a day of work can leave dozens behind. The green **Claude / Codex /
+Studio** tags under a helper say which new sessions start it; click a tag to switch it off or on.
+A session that is open keeps the helpers it started with until you stop them here. The same list
+is on the Servers page.
+
 ### What an agent can do with the running game
 
 Two tools, both off by default, both switchable in Settings.

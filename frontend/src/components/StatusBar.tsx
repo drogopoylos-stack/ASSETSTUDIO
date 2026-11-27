@@ -11,6 +11,7 @@ import { CliPill } from "./CliPill";
 import { SubAgentPill } from "./SubAgentPill";
 import { NeedsYouPill } from "./NeedsYouPill";
 import { cls } from "./ui";
+import RunningNow from "./RunningNow";
 
 // The persistent bottom bar: GPU/VRAM, CPU, RAM, disk, the link, the headless browser, jobs.
 //
@@ -33,6 +34,7 @@ export default function StatusBar() {
   const running = activeJobs(jobs).length;
   const [editing, setEditing] = useState(false);
   const [freeing, setFreeing] = useState(false);
+  const [memOpen, setMemOpen] = useState(false);
   const z = SIZES[statusSize] || SIZES.normal;
 
   /** Hand cached model memory back, from the number that made you look.
@@ -99,10 +101,35 @@ export default function StatusBar() {
         return <Metric key={id} z={z} icon={<Cpu size={z.icon} />} label="CPU"
           value={stats ? `${stats.cpu_percent.toFixed(0)}%` : "—"} pct={stats?.cpu_percent} />;
       case "ram":
-        return <Metric key={id} z={z} icon={<MemoryStick size={z.icon} />} label="RAM"
-          value={stats ? `${stats.ram_used_gb.toFixed(1)}/${stats.ram_total_gb.toFixed(0)}G` : "—"}
-          pct={stats?.ram_percent} onClick={freeNow} busy={freeing}
-          title="RAM held by cached models — a finished video's 32B text encoder sits here. Click to release it." />;
+        // What holds the RAM, and a Stop for it: the servers and MCP helpers the sessions left
+        // running, beside the cached-model release this reading used to do on its own.
+        return (
+          <span key={id} className="relative flex items-center">
+            <Metric z={z} icon={<MemoryStick size={z.icon} />} label="RAM"
+              value={stats ? `${stats.ram_used_gb.toFixed(1)}/${stats.ram_total_gb.toFixed(0)}G` : "—"}
+              pct={stats?.ram_percent} onClick={() => setMemOpen((v) => !v)}
+              title="What uses the RAM: local servers, MCP helpers, cached models. Click to see and stop them." />
+            {memOpen && (
+              <>
+                <div className="fixed inset-0 z-[80]" onClick={() => setMemOpen(false)} />
+                <div className="absolute bottom-full left-0 mb-2 z-[81] card p-3 w-[36rem] max-w-[90vw] max-h-[70vh] overflow-auto shadow-card text-text">
+                  <div className="flex items-center gap-2 pb-2 mb-2 border-b border-line text-xs font-sans">
+                    <button onClick={freeNow} disabled={freeing}
+                      className="px-2 py-1 rounded border border-line hover:bg-panel2 flex items-center gap-1.5 disabled:opacity-50"
+                      title="Hand back the memory of cached models: this app's and ComfyUI's. ComfyUI keeps running.">
+                      <MemoryStick size={12} /> {freeing ? "Releasing…" : "Release cached models"}
+                    </button>
+                    <button onClick={() => { setMemOpen(false); useStore.getState().setTab("servers"); }}
+                      className="ml-auto text-muted hover:text-text underline-offset-2 hover:underline">
+                      Servers page
+                    </button>
+                  </div>
+                  <RunningNow compact />
+                </div>
+              </>
+            )}
+          </span>
+        );
       case "gpuName":
         return gpu ? (
           <span key={id} className="flex items-center gap-1 text-text/80" title={gpu.name}>

@@ -211,6 +211,57 @@ export interface ServiceStatus {
   docs: string;
 }
 
+// --- Running now: local servers and MCP helpers (backend/asset_studio/local_servers.py) ----------
+export interface LocalServerRow {
+  id: string;            // "<pid>:<start time>" of the process a Stop ends (with its tree)
+  pid: number;
+  root_pid: number;
+  ports: number[];
+  label: string;
+  service: string;       // a Servers-page service id, or ""
+  command: string;
+  project: string;
+  owner: string;         // "Claude", "Codex", "Asset Studio", "you", or ""
+  started: number;
+  ram_mb: number;
+  private_mb: number;
+  processes: number;
+  protected: boolean;
+  why: string;
+}
+export interface McpCopy {
+  id: string;
+  pid: number;
+  processes: number;
+  owner: string;
+  owner_pid: number;
+  project: string;
+  started: number;
+  ram_mb: number;
+  private_mb: number;
+}
+export interface McpGroup {
+  name: string;
+  label: string;
+  /** where this server is configured, and whether NEW sessions start it */
+  sources: { source: "claude" | "studio" | "codex"; enabled: boolean }[];
+  copies: McpCopy[];
+  protected: boolean;
+  ram_mb: number;
+  private_mb: number;
+}
+export interface RunningNow {
+  servers: LocalServerRow[];
+  mcp: McpGroup[];
+  ram: { used_gb: number; total_gb: number; percent: number };
+  at: number;
+}
+export interface StopResult {
+  stopped: { id: string; label: string; ram_mb: number }[];
+  refused: { id: string; why: string }[];
+  freed_mb: number;
+}
+
 // --- Mission Control (Claude Code projects) --------------------------------
 export interface CCProject {
   id: string;
@@ -312,6 +363,67 @@ export interface GitStatus {
   clean?: boolean;
   last_commit?: { hash: string; subject: string; when: string; author: string } | null;
   identity?: { name: string; email: string; ok: boolean };
+}
+
+export interface GitBranch {
+  name: string;
+  upstream: string;
+  ahead: number;
+  behind: number;
+  gone: boolean;
+  when: string;
+  ts: number;
+  subject: string;
+  sha: string;
+  author: string;
+  current: boolean;
+  /** checked out in ANOTHER worktree (its path), so it cannot be switched to here */
+  worktree: string;
+}
+
+export interface GitBranches {
+  ok: boolean;
+  error?: string;
+  local: GitBranch[];
+  remote: { name: string; when: string; ts: number; subject: string; sha: string; author: string }[];
+  fetched_at?: number;
+}
+
+export interface GitCommit {
+  hash: string;
+  subject: string;
+  when: string;
+  author: string;
+  ts: number;
+  refs: string[];
+  unpushed?: boolean;
+}
+
+export interface GitHistory {
+  ok: boolean;
+  error?: string;
+  upstream: string;
+  commits: GitCommit[];
+  incoming: GitCommit[];
+}
+
+/** One repository in GET /api/git/overview. */
+export interface GitRepoRow {
+  path: string;
+  name: string;
+  branch: string;
+  upstream: string;
+  ahead: number;
+  behind: number;
+  changed: number;
+  conflicts: number;
+  detached: boolean;
+  remote: string;
+  host: string;
+  fetched_at: number;
+  fetch_error?: string;
+  last?: { when: string; subject: string; ts: number };
+  workspaces: { name: string; path: string }[];
 }
 
 export interface Worktree {

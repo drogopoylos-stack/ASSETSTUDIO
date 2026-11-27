@@ -281,6 +281,16 @@ def graphify_status():
     return graphify_index.install_status()
 
 
+@router.get("/rtk/status")
+def rtk_status():
+    """Is RTK installed (and installing now if the switch is on and it is missing), and what has
+    it saved — for the switch beside Graphify. Sync: it runs `rtk gain`, never on the event loop."""
+    from .. import rtk_tool
+    if settings.get("cc_rtk", True):
+        rtk_tool.ensure_async()
+    return rtk_tool.status()
+
+
 class GraphifyPrebuild(BaseModel):
     path: str
 

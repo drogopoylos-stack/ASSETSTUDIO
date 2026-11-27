@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 **One image in, one textured GLB out, through one Studio job.** Asset Studio ships the ComfyUI
 template "Pixal3D & TRELLIS.2: Image to Model" as two presets of its `comfyui-3d` provider.
-The job starts ComfyUI by itself. Free, local, on the RTX 4070 Ti SUPER (16 GB).
+The job starts ComfyUI by itself. Free, local, on the RTX 3090 (24 GB; the card since 2026-11-26).
 
 Use it ONLY when the user asks for a generated 3D model from an image. A request to build or
 improve an asset in code is not such a request.
@@ -54,12 +54,12 @@ To find an earlier model: `GET http://127.0.0.1:8777/api/assets?type=model&categ
 The pipeline removes the background (BiRefNet) and crops to the object itself, so a plain photo
 or concept art works. Best input: ONE object, whole, centred, no cut-off parts.
 
-## Timing (measured 2026-10-15, RTX 4070 Ti SUPER)
+## Timing (measured 2026-10-15 on the old RTX 4070 Ti SUPER, 16 GB; not yet measured on the 3090)
 
 - TRELLIS.2, 200k faces, 2048 texture: 125 s with a cold model load, 25.5 MB GLB (194k faces, 4 PBR maps)
 - Pixal3D, 200k faces, 2048 texture: 107 s, 24.8 MB GLB. Its mesh keeps the orientation of the picture.
 - The first job after a ComfyUI start also loads ~13 GB of weights.
-- TRELLIS.2 with a `4096` texture fills the 16 GB card (15.1/16.4 GB) and runs 30–40 min. Use `2048` for trellis2. Pixal3D at 4096 is fine (~14 min at 150k faces).
+- TRELLIS.2 with a `4096` texture filled the 16 GB card (15.1/16.4 GB) and ran 30–40 min there; the 24 GB 3090 has room for it, so `4096` is worth a try now. Pixal3D at 4096 is fine (~14 min at 150k faces).
 - A running job blocks the queue. To stop one: `POST /api/jobs/<id>/cancel`.
 
 Poll every 15–30 s; the job allows 40 minutes.
