@@ -70,7 +70,8 @@ controls, with their own sessions and their own context.
 | **Kimi K3** (1M) | The same engine pointed at Moonshot's Anthropic-compatible API | a Moonshot key |
 | **Qwen** | The same engine pointed at Alibaba DashScope | a DashScope key |
 | **OpenAI Codex** | its own conversation per folder, streamed into the feed through `codex app-server`; sign in from the chat box (ChatGPT, a code, or an API key); models and efforts come from Codex itself | the chat box's Install button, or `npm i -g @openai/codex` |
-| **Gemini CLI** | `gemini -p`, headless | `npm i -g @google/gemini-cli` |
+| **Antigravity** | Google's `agy` CLI in the chat; also makes Nano Banana images on a Google sign-in | install it from Google, sign in once |
+| **Gemini CLI** | `gemini -p`, headless; the model list comes from your Gemini API key | `npm i -g @google/gemini-cli` |
 | **Cursor Agent** | `cursor-agent -p`, headless | `curl https://cursor.com/install \| bash` |
 
 And **any other model you like**: add a chat engine in Settings and it appears in the composer like
@@ -548,13 +549,25 @@ stage**, with live previews, progress %, ETA and current step.
 
 | Stage | Free / local | Paid API |
 |---|---|---|
-| **2D image** | ComfyUI (SDXL/Flux/Qwen), local Diffusers, **procedural (no key)** | Gemini 2.5 Flash Image, OpenAI `gpt-image-1` |
+| **2D image** | ComfyUI (SDXL, FLUX, **Qwen-Image 2.1**, **FLUX 3 Klein**), local Diffusers, **procedural (no key)** | Gemini Nano Banana 2.1 / Pro, MiniMax H3 Image, OpenAI `gpt-image-1` |
 | **2D processing** | Background removal, upscale, sprite slicer, atlas pack, PNG→WebP | — |
-| **3D generation** | TRELLIS / TRELLIS2, Hunyuan3D-2, **procedural mesh (no key)** | Tripo, Meshy |
+| **3D generation** | TRELLIS / TRELLIS2, Hunyuan3D-2, **LATO.2 (clean low-poly, you set the vertex count)**, **procedural mesh (no key)** | Tripo, Meshy |
 | **Texturing** | TRELLIS2 projection, Hunyuan paint | Tripo, Meshy |
 | **Rigging** | Blender headless (auto-weights / Rigify), UniRig | Tripo auto-rig, Mixamo handoff |
 | **Optimise** | `gltf-transform` (Draco + KTX2), web size budget | — |
 | **QA** | Headless turntable render (montage PNG + GIF, no GPU) | — |
+
+**Video:** MiniMax H3 runs locally in ComfyUI (tested on ComfyUI 0.48.0 and an RTX 3090). MiniMax
+H3 Max (fal) and PixVerse are the paid options.
+
+**Running now** (the status bar) lists the local servers and MCP helpers, their RAM, and a Stop for
+each. **RTK** shortens test, build and git output before an agent reads it.
+
+**LATO.2** (MIT, github.com/LoHhhha/LATO.2) makes a mesh the way an artist would: it places the
+vertices first, at the count you ask for (200-5000), and then predicts which ones connect. The
+result is a 2-10k triangle mesh with no decimation step, untextured. It runs natively on Windows in
+its own environment (`python backend\install_lato2.py`, about 12 GB, no compiler; xformers takes
+the place of flash-attn), about 50 s a model on an RTX 3090, and files itself in the Catalog.
 
 Every provider is swappable from a dropdown with a free⇄API toggle, and a **brand-new AI can be
 added from Settings** (endpoint + templated request + response mapping — no code). Unavailable

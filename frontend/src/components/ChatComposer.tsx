@@ -402,6 +402,7 @@ export function ChatComposer({
     customModels[id] || (id === "codex" ? codexModelRows(codex.models, codex.def) : id === "kimi" ? KIMI_MODELS
       : id === "deepseek-harness" ? DEEPSEEK_MODELS
       : id === "antigravity" ? (agents.find((a) => a.id === id)?.models || [["default", "Antigravity default"]])
+      : id === "gemini" ? (agents.find((a) => a.id === id)?.models || [["default", "Gemini CLI default"]])
       : id === "qwen" ? QWEN_MODELS : MODELS);
 
   // Models this account was refused on a real turn — learned by the backend from the CLI's own

@@ -119,6 +119,17 @@ PowerShell). ComfyUI models (TripoSplat, Hunyuan3D, TRELLIS.2, TripoSG, SF3D,
 FLUX/Qwen): install ComfyUI (https://www.comfy.org), set tools.comfyui_url in
 Settings, then add each model's node + workflow. Settings -> "Local generators" lists
 every model, its VRAM, and the workflow filename to save.
+ComfyUI version: use 0.48.0 or later. On a 24 GB card keep --reserve-vram 1.5.
+Less reserved VRAM makes MiniMax H3 video more than two times slower.
+
+Qwen-Image 2.1 and FLUX 3 Klein: the workflows ship with the Studio. Put the model
+files that the error message names into ComfyUI's models folder.
+
+LATO.2 (local image -> clean low-poly mesh, no ComfyUI, NVIDIA GPU with 8 GB+):
+    backend\.venv\Scripts\python.exe backend\install_lato2.py
+It makes its own Python environment in backend\third_party\LATO.2 (about 12 GB),
+downloads the weights and tests one example. No CUDA toolkit or compiler is needed.
+Then the 3D stage offers "LATO.2", and each model it makes goes into the Catalog.
 MiniMax H3 images (local, through ComfyUI): download the weights with
     python backend\install_h3_models.py "PATH_TO_COMFYUI"
 It resumes a broken download and checks each file's SHA-256.

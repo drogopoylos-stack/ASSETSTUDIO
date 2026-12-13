@@ -1,10 +1,10 @@
 ---
 name: local-image-to-3d
-description: "Use when the user asks to turn a picture into a 3D model / GLB with the free local models - Pixal3D or TRELLIS.2 (ComfyUI), 'like MiniMax/Meshy but local', 'image to 3D', 'make a 3D model of this image', or to find / add a model in our own 3D model library (Catalog). One Studio job: reference image in, textured PBR GLB out, filed by category."
+description: "Use when the user asks to turn a picture into a 3D model / GLB with the free local models - Pixal3D or TRELLIS.2 (ComfyUI, textured), or LATO.2 (clean low-poly mesh at a chosen vertex count), 'like MiniMax/Meshy but local', 'image to 3D', 'make a 3D model of this image', or to find / add a model in our own 3D model library (Catalog). One Studio job: reference image in, textured PBR GLB out, filed by category."
 metadata:
   category: 3d
   created: 2026-10-15
-  updated: 2026-10-21
+  updated: 2026-11-29
 disable-model-invocation: true
 ---
 
@@ -49,17 +49,66 @@ To find an earlier model: `GET http://127.0.0.1:8777/api/assets?type=model&categ
 | `preset` | `pixal3d` (default choice) · `trellis2` | Pixal3D follows the picture's camera, so the shape matches the reference closely. TRELLIS.2 is the general model. Same pipeline otherwise. |
 | `faces` | 5000 – 2000000, default 700000 | faces after decimation. A game prop: 20000–200000. |
 | `texture_size` | `"1024"` · `"2048"` · `"4096"` (default) | baked base colour / metal / rough, normal and AO maps |
+| `precision` | `"auto"` (default) · `"bf16"` · `"int8"` | the model file; see Timing |
+| `resolution` | `"1024"` – `"2048"`, default `"1536"` | voxel resolution of the upsample stage: more = finer shape |
+| `structure_steps` / `shape_steps` / `refine_steps` / `texture_steps` | 12 / 20 / 12 / 12 | sampler steps per stage |
+| `structure_guidance` / `shape_guidance` | 7.5 / 7.5 | guidance (cfg) of the structure and shape stages |
+| `remove_background` | `true` | BiRefNet; `false` uses the image's own alpha |
+| `remesh_resolution` | `"512"` – `"1536"`, default `"768"` | the clean remesh before decimation; higher keeps thin parts |
+
+These are the settings of StableGen's TRELLIS.2 panel (github.com/sakalond/StableGen), set on the
+same native ComfyUI nodes. They apply to `pixal3d` and `trellis2` only.
 | `seed` | -1 = random | the same seed and image give the same model |
 
 The pipeline removes the background (BiRefNet) and crops to the object itself, so a plain photo
 or concept art works. Best input: ONE object, whole, centred, no cut-off parts.
 
-## Timing (measured 2026-10-15 on the old RTX 4070 Ti SUPER, 16 GB; not yet measured on the 3090)
+## LATO.2: a clean low-poly mesh at the vertex count you choose (`provider_id: "lato2"`)
 
-- TRELLIS.2, 200k faces, 2048 texture: 125 s with a cold model load, 25.5 MB GLB (194k faces, 4 PBR maps)
-- Pixal3D, 200k faces, 2048 texture: 107 s, 24.8 MB GLB. Its mesh keeps the orientation of the picture.
-- The first job after a ComfyUI start also loads ~13 GB of weights.
-- TRELLIS.2 with a `4096` texture filled the 16 GB card (15.1/16.4 GB) and ran 30–40 min there; the 24 GB 3090 has room for it, so `4096` is worth a try now. Pixal3D at 4096 is fine (~14 min at 150k faces).
+Use it when the result must be a GAME-READY LOW-POLY mesh, not a dense scan: a prop, a weapon, a
+building, a background character. LATO.2 places the vertices first, at the count you ask for, and
+then predicts which ones connect. The mesh looks like an artist made it: 2-10k triangles, hard
+edges where the picture has them, no decimation step. It has NO texture (one grey material).
+Texture it after, or use the Pixal3D / TRELLIS.2 presets above when a textured scan is the goal.
+Native in the Studio, not ComfyUI; it runs in its own environment in
+`{{STUDIO_ROOT}}\backend\third_party\LATO.2` (made by `python backend\install_lato2.py`).
+
+```sh
+curl -s -X POST http://127.0.0.1:8777/api/jobs -H 'content-type: application/json' -d '{
+  "stage": "gen3d", "provider_id": "lato2",
+  "params": {"vert_num": 2000, "seed": 42, "flat_shading": true},
+  "inputs": ["D:/path/to/reference.png"],
+  "label": "Paladin armour", "category": "armor",
+  "owner": "<this session id, as the Studio note gives it>"}'
+```
+
+| param | values | meaning |
+| --- | --- | --- |
+| `vert_num` | 200 – 5000, default 2000 | target vertices; triangles come out at about 1.9 x this |
+| `seed` | any int | another seed gives another mesh from the same image |
+| `flat_shading` | true (default) · false | faceted low-poly look, or shared smooth normals |
+| `ss_steps` · `vflow_steps` · `cfg_strength` | 25 · 24 · 3.0 | structure steps, vertex steps, image guidance |
+
+Measured 2026-11-27 on the RTX 3090: 1500 target -> 1896 vertices, 3595 triangles in 52 s; 2000 ->
+4533 triangles. The time includes the model load (each job is a new process, so VRAM is free after).
+The faces are re-wound outward and the material is double-sided, because LATO.2 itself does not
+orient its faces. Expect a few holes on thin parts (the authors say so too).
+
+## Timing (measured 2026-11-29 on the RTX 3090, 24 GB; one front A-pose character, seed 42)
+
+| preset | model | faces | texture | shape resolution | time | peak VRAM |
+|---|---|---|---|---|---|---|
+| TRELLIS.2 | int8 | 200k | 4096 | 1536 | 56 s | 11.4 GB |
+| TRELLIS.2 | int8 | 200k | 4096 | 2048 | 71 s | 12.8 GB |
+| TRELLIS.2 | bf16 | 200k | 4096 | 1536 | 56 s | 15.9 GB |
+| Pixal3D | bf16 | 200k | 4096 | 1536 | 60 s | 15.2 GB |
+| TRELLIS.2 / Pixal3D | int8 | 200k | 2048 | 1536 | 45–54 s | — (2026-11-28) |
+
+- Times include loading the weights. On the old 16 GB card TRELLIS.2 at `4096` filled the card and
+  ran 25–40 min; on the 3090 it is about one minute, so `4096` is the default.
+- `precision: "auto"` uses the bf16 model (`trellis_2_bf16` / `pixal3d_bf16`, 10–11 GB, from
+  Comfy-Org/TRELLIS.2 and Comfy-Org/Pixal3D on Hugging Face) when its file is in
+  `models/diffusion_models`, else the int8 one. Both are installed on this PC.
 - A running job blocks the queue. To stop one: `POST /api/jobs/<id>/cancel`.
 
 Poll every 15–30 s; the job allows 40 minutes.

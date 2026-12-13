@@ -28,6 +28,7 @@ _STAGE_DIRS = ("image", "video", "process", "threed", "texture", "rig", "optimiz
 _SPECS: list[tuple[str, str]] = [
     ("video.minimax_h3", "MiniMaxH3Provider"),
     ("video.minimax_h3_max", "MiniMaxH3MaxProvider"),
+    ("video.pixverse", "PixVerseProvider"),
     # --- 2D image ---------------------------------------------------------
     ("image.placeholder", "PlaceholderImageProvider"),
     ("image.comfyui", "ComfyUIImageProvider"),
@@ -48,6 +49,7 @@ _SPECS: list[tuple[str, str]] = [
     ("threed.arrow", "MedievalArrowProvider"),
     ("threed.comfy_workflow", "ComfyWorkflow3DProvider"),
     ("threed.triposr", "TripoSRProvider"),
+    ("threed.lato2", "Lato2Provider"),
     ("threed.trellis", "TrellisProvider"),
     ("threed.hunyuan3d", "Hunyuan3DProvider"),
     ("threed.tripo", "TripoProvider"),

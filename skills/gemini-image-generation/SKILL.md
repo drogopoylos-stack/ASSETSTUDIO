@@ -3,7 +3,7 @@ name: gemini-image-generation
 description: Use when generating or editing images with Google Gemini's API ("Nano Banana" / Nano Banana Pro) — model ids, the generateContent image endpoint, and reference images.
 metadata:
   category: backend
-  updated: 2026-06-17
+  updated: 2026-11-29
   confidence: verified (model ids rotate)
   source: https://ai.google.dev/gemini-api/docs/image-generation
 disable-model-invocation: true
@@ -11,12 +11,21 @@ disable-model-invocation: true
 
 # Google Gemini Image Generation ("Nano Banana")
 
-Google's image models in the Gemini API, nicknamed **"Nano Banana"**:
-- **`gemini-2.5-flash-image`** — Nano Banana (GA; fast generate + edit).
-- **`gemini-3-pro-image-preview`** — Nano Banana **Pro** (higher quality; preview).
-- Older: `gemini-2.5-flash-image-preview`, `gemini-2.0-flash-preview-image-generation`.
+Google's image models in the Gemini API, nicknamed **"Nano Banana"** (listed from the API 2026-11-29):
+- **`gemini-nano-banana-2.1`** — Nano Banana 2.1 (newest; the Studio's default).
+- **`gemini-3.1-flash-image`** — Nano Banana 2 (fast). **`gemini-3.1-flash-lite-image`** — the cheapest.
+- **`gemini-3-pro-image`** — Nano Banana **Pro** (highest quality). `nano-banana-pro-preview`,
+  `gemini-3-pro-image-preview`, `gemini-3.1-flash-image-preview` are the preview names.
+- **`gemini-2.5-flash-image`** — the first Nano Banana. The 2.5 / 2.0 *preview* ids are gone (404).
 
-⚠️ Preview ids rotate as they graduate — if one 404s, try another.
+List what a key can call: `GET https://generativelanguage.googleapis.com/v1beta/models?key=KEY`.
+
+⚠️ **A Free Tier key lists every image model but can call none of them**: the answer is 429 with
+`generate_content_free_tier_requests, limit: 0`. That is a billing switch on the key's Google
+project, not a busy server — turn on billing in AI Studio. (503 "high demand" IS a busy server.)
+
+In the Studio: provider `nanobanana`, stage `image2d`, `params.model` = any id above
+(`POST /api/jobs`, with `owner` so the job shows as your delegated work).
 
 ## Endpoint
 `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=API_KEY`

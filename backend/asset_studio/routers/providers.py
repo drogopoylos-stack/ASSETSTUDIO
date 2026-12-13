@@ -37,7 +37,7 @@ def comfy_catalog():
     'installed' once their workflow is saved and ComfyUI is running."""
     from ..providers.comfy_common import CATALOG, WORKFLOWS_DIR, comfy_available
     comfy_ok = comfy_available()[0]
-    native = {"triposr": "triposr"}  # catalog id -> a native studio provider id
+    native = {"triposr": "triposr", "lato2": "lato2"}  # catalog id -> a native studio provider id
     out = []
     for c in CATALOG:
         item = dict(c)

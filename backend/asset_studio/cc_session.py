@@ -3369,6 +3369,9 @@ def _spawn_live(project_id: str, args: list[str], cwd: str, sig: tuple,
     # note, so one toggle governs the whole feature.
     if settings.get("cc_phases", True):
         env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
+    # The agent's own Bash inherits this, so a `gemini -p` it launches as a subagent (shown by
+    # cli_agents) has the Studio's Gemini key and does not stop at "Please set an Auth method".
+    env.update(_gemini_env())
     alt = mission.alt_prefix(project_id)
     if alt:
         env.update(_alt_env(alt, str(sig[2]) if len(sig) > 2 else "default"))

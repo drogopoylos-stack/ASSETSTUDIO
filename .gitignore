@@ -78,3 +78,6 @@ frontend/dist.old/
 /backend/MINIMAXH3-IMAGEGEN/
 /backend/PC Optimize/
 /frontend/dist.bak-*/
+
+# Sprite bench frames from a test run
+/p9b/

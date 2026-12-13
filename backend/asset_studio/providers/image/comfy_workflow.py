@@ -43,7 +43,10 @@ class ComfyWorkflowImageProvider(ComfyUnloadMixin, Provider):
     stage = StageType.image2d
     kind = ProviderKind.local
     requires_key = False
-    description = ("Run any ComfyUI image workflow — FLUX, Qwen-Image, SD3.5, SDXL… "
+    description = ("Run any ComfyUI image workflow. Ready presets: qwen-image-21 (Qwen-Image 2.1, best text "
+                   "in images), qwen-image-21-turbo (8 steps), flux3-klein (FLUX 3 Image Klein), "
+                   "flux3-klein-distilled (16 steps) — prompt, width, height and seed are used, the sampler "
+                   "settings are the model's own. Also FLUX, SD3.5, SDXL… "
                    "Built-in SDXL works out of the box; pick a preset for setup guidance, or paste "
                    "an exported (API-format) workflow. Future-proof: new models = drop the workflow in.")
     license_note = "Depends on the model/checkpoint you run."
@@ -118,6 +121,7 @@ class ComfyWorkflowImageProvider(ComfyUnloadMixin, Provider):
                 except Exception as e:
                     ctx.log(f"image upload failed: {e}")
             g = inject(graph, mapping)
+            _check_model_files(http, base, g, CATALOG_BY_ID.get(preset, {}))
             ctx.progress(0.15, "submitting to ComfyUI")
             pid = submit(http, base, g, new_client_id())
             entry = wait(http, base, pid, ctx, timeout=600)
@@ -130,3 +134,37 @@ class ComfyWorkflowImageProvider(ComfyUnloadMixin, Provider):
         out.write_bytes(data)
         return [ctx.make_asset(path=out, type=AssetType.image, prompt=prompt, seed=seed,
                                meta={"engine": "comfyui", "preset": preset, "server": base})]
+
+
+# Loader node -> (its file input, the ComfyUI models folder it reads).
+_LOADERS = {"UNETLoader": ("unet_name", "diffusion_models"), "CLIPLoader": ("clip_name", "text_encoders"),
+            "VAELoader": ("vae_name", "vae"), "CheckpointLoaderSimple": ("ckpt_name", "checkpoints")}
+
+
+def _check_model_files(http, base: str, graph: dict, cat: dict) -> None:
+    """Name the missing model file before ComfyUI does. Its own answer is a 400 that says
+    `value not in list`, which tells nobody which file to download or from where."""
+    missing: list[str] = []
+    seen: dict[str, list] = {}
+    for node in graph.values():
+        spec = _LOADERS.get(node.get("class_type", "")) if isinstance(node, dict) else None
+        if not spec:
+            continue
+        key, folder = spec
+        name = (node.get("inputs") or {}).get(key)
+        if not isinstance(name, str):
+            continue
+        cls = node["class_type"]
+        if cls not in seen:
+            try:
+                info = http.get(f"{base}/object_info/{cls}", timeout=15).json()
+                seen[cls] = list(info[cls]["input"]["required"][key][0])
+            except Exception:
+                seen[cls] = []
+        if seen[cls] and name not in seen[cls]:
+            missing.append(f"models/{folder}/{name}")
+    if missing:
+        where = cat.get("homepage", "")
+        gated = (" This repository is gated: accept its license on that page while signed in to "
+                 "Hugging Face, then download with a token.") if cat.get("gated") else ""
+        raise RuntimeError(f"ComfyUI is missing {', '.join(missing)}. Download from {where}.{gated}")

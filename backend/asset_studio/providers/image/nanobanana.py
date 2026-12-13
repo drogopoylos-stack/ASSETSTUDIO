@@ -1,4 +1,4 @@
-"""nanobanana — Google Gemini 2.5 Flash Image (text-to-image + image editing).
+"""nanobanana — Google Gemini image models, "Nano Banana" (text-to-image + image editing).
 
 Calls the Gemini ``generateContent`` endpoint with ``responseModalities`` set to
 ``["IMAGE","TEXT"]`` so the model returns an inline PNG. When an input image is
@@ -11,6 +11,8 @@ from __future__ import annotations
 from ...models import AssetType, ProviderKind, ProviderParam, StageType
 from ..base import JobContext, Provider
 
+# The 2.5 preview ids the old list led with are gone from the Gemini API (listed 2026-11-29).
+_DEFAULT_MODEL = "gemini-nano-banana-2.1"
 _ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
@@ -22,7 +24,7 @@ class NanoBananaProvider(Provider):
     requires_key = True
     key_name = "gemini"
     description = (
-        "Google Gemini 2.5 Flash Image generation/editing. Text-to-image, or "
+        "Google Gemini image generation/editing (Nano Banana 2.1, 2, Pro). Text-to-image, or "
         "edit an input image by passing one as the job input."
     )
     license_note = "Google Gemini image output — review Google's usage terms before monetizing."
@@ -34,15 +36,23 @@ class NanoBananaProvider(Provider):
         ProviderParam(
             name="model", label="Model", type="select",
             options=[
-                "gemini-2.5-flash-image-preview",
-                "gemini-2.5-flash-image",
+                "gemini-nano-banana-2.1",
+                "gemini-3.1-flash-image",
+                "gemini-3.1-flash-lite-image",
+                "gemini-3-pro-image",
+                "nano-banana-pro-preview",
+                "gemini-3.1-flash-image-preview",
                 "gemini-3-pro-image-preview",
-                "gemini-2.0-flash-preview-image-generation",
+                "gemini-2.5-flash-image",
             ],
-            default="gemini-2.5-flash-image-preview",
-            description="gemini-3-pro-image-preview = Nano Banana Pro · "
-                        "gemini-2.5-flash-image = Nano Banana (GA). If a model id 404s, "
-                        "pick another — Google rotates these as they graduate from preview.",
+            default=_DEFAULT_MODEL,
+            description="gemini-nano-banana-2.1 = Nano Banana 2.1 (newest) · "
+                        "gemini-3.1-flash-image = Nano Banana 2 · "
+                        "gemini-3.1-flash-lite-image = Nano Banana 2 Lite (cheapest) · "
+                        "gemini-3-pro-image = Nano Banana Pro · "
+                        "gemini-2.5-flash-image = the first Nano Banana. Any other model id the "
+                        "key lists can be sent too. Image models need billing on the key's "
+                        "Google project: the Free Tier allows 0 images.",
         ),
     ]
 
@@ -61,7 +71,7 @@ class NanoBananaProvider(Provider):
             raise RuntimeError("Add the Gemini API key in Settings → Providers.")
 
         prompt = str(ctx.param("prompt", ""))
-        model = str(ctx.param("model", "gemini-2.5-flash-image-preview"))
+        model = str(ctx.param("model", _DEFAULT_MODEL) or _DEFAULT_MODEL).strip()
 
         from ...util import is_image
         parts: list[dict] = [{"text": prompt}]
@@ -81,6 +91,12 @@ class NanoBananaProvider(Provider):
         with httpx.Client(timeout=180) as client:
             resp = client.post(url, params={"key": key}, json=body)
         if resp.status_code != 200:
+            # A Free Tier key lists every image model but may call none: Google answers 429 with
+            # "free_tier ... limit: 0", which reads like a busy server rather than a billing switch.
+            if resp.status_code == 429 and "free_tier" in resp.text and "limit: 0" in resp.text:
+                raise RuntimeError(
+                    f"Gemini says {model} is not on the Free Tier (limit 0). Turn on billing for "
+                    "the key's project at https://aistudio.google.com/apikey, then try again.")
             raise RuntimeError(f"Gemini API error {resp.status_code}: {resp.text}")
         payload = resp.json()
 

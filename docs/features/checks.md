@@ -63,7 +63,8 @@ own Python and every Python package. Read `READ ME - New PC Setup.txt` for the t
 install. After the installation, enter the API keys again in Settings.
 
 ## Start, stay up and update
-parts: app, system, ws, setup, page:shell, page:dashboard
+parts: app, system, ws, setup, local_servers, page:shell, page:dashboard
+modules: local_servers, rtk_tool
 
 **What it is.** The backend (FastAPI on `127.0.0.1:8777`), the window (Electron), the tray
 icon, the top bar of tabs, the status bar and the Dashboard.
@@ -157,8 +158,8 @@ the Studio controls. It is in Settings -> Cost -> Prompt cache (`/settings?pane=
    window and the live sessions.
 
 ## Other agent engines and terminals
-parts: codex, chat_models, terminal, deepseek_creator
-modules: codex_app, codex_runs, deepseek_session, cli_agents
+parts: codex, chat_models, terminal, deepseek_creator, antigravity
+modules: codex_app, codex_runs, deepseek_session, antigravity_session, cli_agents
 
 **What it is.** Codex, DeepSeek, Kimi, Qwen and any chat engine added in Settings run in the
 same chat box. A real terminal (a pty) runs any CLI that draws its own screen.
@@ -168,6 +169,8 @@ same chat box. A real terminal (a pty) runs any CLI that draws its own screen.
   Its Install button installs it. Sign-in works with ChatGPT, a code or an API key.
 - A chat engine added in Settings answers a test call (`POST /api/chat-providers/{pid}/test`).
   OpenAI-protocol engines go through the built-in bridge (`/api/bridge/{pid}/v1/messages`).
+- Antigravity (`agy`) shows as installed or not (`GET /api/antigravity/status`). Signed in on a
+  Google account, it answers in the chat and makes Nano Banana images (`POST /api/antigravity/image`).
 - The terminal lists the agent CLIs that are installed (`GET /api/terminal/agents`), and starts
   one in a new terminal pane.
 - DeepSeek Creator mode: the DeepSeek settings → **Creator mode** installs the official DeepSeek

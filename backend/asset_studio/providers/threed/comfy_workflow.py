@@ -46,6 +46,35 @@ class ComfyWorkflow3DProvider(ComfyUnloadMixin, Provider):
                       group="Mesh", description="Pixal3D / TRELLIS.2: faces after decimation. Fewer = lighter game asset."),
         ProviderParam(name="texture_size", label="Texture size", type="select", options=["1024", "2048", "4096"],
                       default="4096", group="Mesh", description="Pixal3D / TRELLIS.2: baked texture resolution."),
+        # TRELLIS.2 / Pixal3D knobs, the same ones StableGen's TRELLIS.2 panel shows. They are set on
+        # the workflow's own nodes, found by class (see _tune_trellis), so a re-exported or user
+        # workflow with the same native nodes takes them too. Other presets ignore them.
+        ProviderParam(name="precision", label="Model precision", type="select",
+                      options=["auto", "bf16", "int8"], default="auto", group="TRELLIS.2 / Pixal3D",
+                      description="bf16 = the full model (10-11 GB; fits a 24 GB card such as the RTX 3090). "
+                                  "int8 = the half-size model made for 16 GB cards. auto = bf16 when its file "
+                                  "is installed in ComfyUI, else int8."),
+        ProviderParam(name="resolution", label="Shape resolution", type="select",
+                      options=["1024", "1280", "1536", "1792", "2048"], default="1536", group="TRELLIS.2 / Pixal3D",
+                      description="Voxel resolution of the cascade upsample stage. Higher = more detail, more VRAM "
+                                  "and time. 2048 needs a 24 GB card."),
+        ProviderParam(name="structure_steps", label="Structure steps", type="int", default=12, min=4, max=50,
+                      group="TRELLIS.2 / Pixal3D", description="Sparse structure stage."),
+        ProviderParam(name="structure_guidance", label="Structure guidance", type="float", default=7.5,
+                      min=1, max=15, step=0.5, group="TRELLIS.2 / Pixal3D"),
+        ProviderParam(name="shape_steps", label="Shape steps", type="int", default=20, min=4, max=50,
+                      group="TRELLIS.2 / Pixal3D", description="Shape stage at 512."),
+        ProviderParam(name="refine_steps", label="Refine steps", type="int", default=12, min=4, max=50,
+                      group="TRELLIS.2 / Pixal3D", description="Shape stage at the shape resolution above."),
+        ProviderParam(name="shape_guidance", label="Shape guidance", type="float", default=7.5,
+                      min=1, max=15, step=0.5, group="TRELLIS.2 / Pixal3D", description="Both shape stages."),
+        ProviderParam(name="texture_steps", label="Texture steps", type="int", default=12, min=4, max=50,
+                      group="TRELLIS.2 / Pixal3D"),
+        ProviderParam(name="remove_background", label="Remove background (BiRefNet)", type="bool", default=True,
+                      group="TRELLIS.2 / Pixal3D", description="Off = use the image's own alpha."),
+        ProviderParam(name="remesh_resolution", label="Remesh resolution", type="select",
+                      options=["512", "768", "1024", "1536"], default="768", group="TRELLIS.2 / Pixal3D",
+                      description="Voxel grid of the clean remesh before decimation. Higher keeps thin parts."),
         ProviderParam(name="workflow", label="Workflow JSON (custom / preset override)", type="text",
                       default="", group="Advanced",
                       description="Paste a ComfyUI workflow exported as API Format. Overrides the preset."),
@@ -93,6 +122,9 @@ class ComfyWorkflow3DProvider(ComfyUnloadMixin, Provider):
                 except Exception as e:
                     ctx.log(f"image upload failed: {e}")
             g = inject(graph, mapping)
+            tuned = _tune_trellis(g, ctx, _unet_files(http, base))
+            if tuned:
+                ctx.log("TRELLIS.2 settings: " + ", ".join(tuned))
             ctx.progress(0.15, "submitting to ComfyUI")
             pid = submit(http, base, g, new_client_id())
             entry = wait(http, base, pid, ctx, timeout=2400)  # 3D can take a while (Pixal3D at 4K: minutes)
@@ -128,4 +160,82 @@ class ComfyWorkflow3DProvider(ComfyUnloadMixin, Provider):
             ctx.log(f"preview render skipped: {e}")
 
         return [ctx.make_asset(path=out, type=AssetType.model, seed=seed, preview_path=preview,
-                               meta={"engine": "comfyui", "preset": preset, "server": base})]
+                               meta={"engine": "comfyui", "preset": preset, "server": base,
+                                     **({"settings": tuned} if tuned else {})})]
+
+
+# ---------------------------------------------------------------------------
+# TRELLIS.2 / Pixal3D tuning
+# ---------------------------------------------------------------------------
+def _unet_files(http, base: str) -> list[str]:
+    """The diffusion model files ComfyUI can load, so `auto` precision picks what is installed."""
+    try:
+        info = http.get(f"{base}/object_info/UNETLoader", timeout=15).json()
+        return list(info["UNETLoader"]["input"]["required"]["unet_name"][0])
+    except Exception:
+        return []
+
+
+def _src(node: dict, key: str):
+    v = (node.get("inputs") or {}).get(key)
+    return v[0] if isinstance(v, list) and v else None
+
+
+def _tune_trellis(g: dict, ctx: JobContext, unets: list[str]) -> list[str]:
+    """Apply the TRELLIS.2 / Pixal3D params to a native-node workflow. Returns what was set.
+
+    Nodes are found by CLASS and by what feeds them, never by id: the four KSamplers are told
+    apart by the node their latent comes from (structure, 512 shape, upsampled shape, texture).
+    A workflow with no Trellis2 nodes is left exactly as it was."""
+    nodes = {k: v for k, v in g.items() if isinstance(v, dict) and "class_type" in v}
+    if not any(v["class_type"].startswith("Trellis2") for v in nodes.values()):
+        return []
+    done: list[str] = []
+    cls = lambda k: (nodes.get(k) or {}).get("class_type", "")  # noqa: E731
+
+    def setp(node: dict, key: str, val, label: str):
+        if key in node.get("inputs", {}) and not isinstance(node["inputs"][key], list):
+            node["inputs"][key] = val
+            done.append(f"{label}={val}")
+
+    stage_of = {"EmptyTrellis2LatentStructure": "structure", "Trellis2ShapeStage": "shape",
+                "Trellis2UpsampleStage": "refine", "Trellis2TextureStage": "texture"}
+    steps = {"structure": int(ctx.param("structure_steps", 12)), "shape": int(ctx.param("shape_steps", 20)),
+             "refine": int(ctx.param("refine_steps", 12)), "texture": int(ctx.param("texture_steps", 12))}
+    cfgs = {"structure": float(ctx.param("structure_guidance", 7.5)),
+            "shape": float(ctx.param("shape_guidance", 7.5)), "refine": float(ctx.param("shape_guidance", 7.5))}
+    for n in nodes.values():
+        c = n["class_type"]
+        if c == "KSampler":
+            stage = stage_of.get(cls(_src(n, "latent_image")))
+            if stage:
+                setp(n, "steps", steps[stage], f"{stage}_steps")
+                if stage in cfgs:          # the texture sampler runs at cfg 1 by design
+                    setp(n, "cfg", cfgs[stage], f"{stage}_cfg")
+        elif c == "Trellis2UpsampleStage":
+            setp(n, "target_resolution", int(ctx.param("resolution", "1536")), "resolution")
+        elif c == "RemeshMesh":
+            setp(n, "resolution", int(ctx.param("remesh_resolution", "768")), "remesh")
+        elif c == "UNETLoader":
+            name = str(n["inputs"].get("unet_name", ""))
+            want = str(ctx.param("precision", "auto")).lower()
+            if "_int8_convrot" in name or "_bf16" in name:
+                stem = name.replace("_int8_convrot", "").replace("_bf16", "").removesuffix(".safetensors")
+                bf16, int8 = f"{stem}_bf16.safetensors", f"{stem}_int8_convrot.safetensors"
+                pick = (bf16 if bf16 in unets else int8) if want == "auto" else (bf16 if want == "bf16" else int8)
+                if unets and pick not in unets:
+                    raise RuntimeError(
+                        f"{pick} is not in ComfyUI's models/diffusion_models. Download it from "
+                        f"https://huggingface.co/Comfy-Org/{'Pixal3D' if 'pixal' in stem else 'TRELLIS.2'}"
+                        f"/tree/main/diffusion_models, or set Model precision to auto.")
+                if pick != name:
+                    n["inputs"]["unet_name"] = pick
+                done.append(f"model={pick}")
+    # background removal: the switch that chooses between the raw image and RemoveBackground
+    rb = bool(ctx.param("remove_background", True))
+    for n in nodes.values():
+        if n["class_type"] == "ComfySwitchNode" and "RemoveBackground" in (cls(_src(n, "on_true")), cls(_src(n, "on_false"))):
+            on_true_is_rb = cls(_src(n, "on_true")) == "RemoveBackground"
+            setp(n, "switch", rb if on_true_is_rb else not rb, "remove_background")
+            done[-1] = f"remove_background={rb}"
+    return done

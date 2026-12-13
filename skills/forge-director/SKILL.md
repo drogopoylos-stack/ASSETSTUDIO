@@ -27,7 +27,7 @@ Four lines, in your reply, before any tool call:
 subject   : creature | character | building | prop | vehicle | environment | weapon | ui | effect
 budget    : <N> triangles, <M> draw calls
 reference : <path to an image, or "none">
-path      : reuse | forge | hunyuan | kiln | img2threejs
+path      : reuse | forge | lato2 | hunyuan | kiln | img2threejs
 ```
 
 **The budget is not decoration.** A crate for a phone browser is 300 triangles, a hero creature
@@ -49,6 +49,7 @@ Take the first row that fits. Do not build what the project already has.
 |---|---|---|
 | **reuse** | The project may already own it | `curl -s --get 'http://127.0.0.1:8777/api/engine/assets' --data-urlencode 'project=<abs path>' --data-urlencode 'q=<word>'` — builders, spec tables, model files and images the project already carries. **Always check this first.** |
 | **forge** | Procedural, stylised, parameterised, needs to match a game's look | `POST /api/live/forge` — the default for this user's games |
+| **lato2** | A reference image, and the result must be a low-poly MESH FILE inside the triangle budget | Studio job `provider_id: "lato2"` with `vert_num` = budget / 1.9 (the `local-image-to-3d` skill). Local, about 50 s, untextured; files itself in the Catalog |
 | **hunyuan** | A photo or a single clear reference image of a real object | Hunyuan3D through ComfyUI, locally. No cloud, no HuggingFace Space |
 | **kiln** | Needs real modelling: booleans on a complex body, sculpt, retopo, UV by hand | the `blender-kiln` skill + Blender MCP |
 | **img2threejs** | A reference image, and the result must be CODE rather than a mesh file | the `img2threejs` skill |

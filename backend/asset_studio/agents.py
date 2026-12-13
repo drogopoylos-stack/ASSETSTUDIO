@@ -103,7 +103,8 @@ AGENTS: list[dict] = [
         "detect": _which("gemini", "gemini.cmd"),
         "install_cmd": "npm install -g @google/gemini-cli",
         "install_url": "https://github.com/google-gemini/gemini-cli",
-        "note": "Runs `gemini -p` headless in the project folder.",
+        "note": "Runs `gemini -p` headless in the project folder. Models: the Gemini API's list for "
+                "the key in Settings > API keys (Gemini). A key on the Free Tier cannot call every model.",
     },
     {
         "id": "cursor",
@@ -239,6 +240,56 @@ def list_agents() -> list[dict]:
     return _LIST_TTL.get("all", _list_agents_build)
 
 
+# GEMINI CLI MODELS. The chat offered Claude's model list for the Gemini CLI, so a pick sent
+# `gemini -m claude-opus-…` and the CLI refused it. The list is the Gemini API's own answer for
+# the key in Settings > API keys (text models only), kept for an hour; with no key, or with no
+# network, a short fixed list. An id that is not listed can still be typed in and sent.
+_GEMINI_FALLBACK = [
+    ["gemini-3.1-pro-preview", "Gemini 3.1 Pro (preview)"],
+    ["gemini-3.8-flash", "Gemini 3.8 Flash"],
+    ["gemini-3.5-flash", "Gemini 3.5 Flash"],
+    ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"],
+    ["gemini-2.5-pro", "Gemini 2.5 Pro"],
+]
+# Ids with these words are not chat models: images, speech, embeddings, realtime audio, robots.
+_GEMINI_SKIP = ("image", "tts", "embedding", "live", "audio", "robotics", "computer-use",
+                "transcribe", "omni", "aqa", "nano-banana")
+_gemini_models_cache: dict = {"rows": None, "at": 0.0}
+
+
+def _gemini_models() -> list[list[str]]:
+    import time
+    now = time.time()
+    rows = _gemini_models_cache["rows"]
+    if rows is not None and now - _gemini_models_cache["at"] < 3600:
+        return rows
+    got: list[list[str]] = []
+    try:
+        from . import keychain
+        key = keychain.get_key("gemini")
+        if key:
+            import httpx
+            r = httpx.get("https://generativelanguage.googleapis.com/v1beta/models",
+                          params={"key": key, "pageSize": 1000}, timeout=4.0)
+            for m in (r.json().get("models") or []) if r.status_code == 200 else []:
+                mid = str(m.get("name", "")).removeprefix("models/")
+                if (mid.startswith("gemini-") and "generateContent" in (m.get("supportedGenerationMethods") or [])
+                        and not any(w in mid for w in _GEMINI_SKIP)):
+                    got.append([mid, str(m.get("displayName") or mid)])
+    except Exception:
+        got = []
+    if got:
+        import re as _re
+        def _ver(row):  # newest family first: 4 > 3.8 > 3.5 > 2.5
+            v = _re.match(r"gemini-(\d+)(?:\.(\d+))?", row[0])
+            return (-(int(v.group(1)) if v else 0), -(int(v.group(2) or 0) if v else 0), row[0])
+        got.sort(key=_ver)
+    rows = [["default", "Gemini CLI default"], *(got or _GEMINI_FALLBACK)]
+    # a failed read is retried in five minutes, not in an hour
+    _gemini_models_cache.update(rows=rows, at=now if got else now - 3300)
+    return rows
+
+
 def _list_agents_build() -> list[dict]:
     out = []
     for a in AGENTS:
@@ -256,6 +307,7 @@ def _list_agents_build() -> list[dict]:
             # the account's own list (`agy models`), so the chat box offers every model it can use
             **({"models": __import__(__package__ + ".antigravity_session", fromlist=["models"]).models()}
                if a["id"] == "antigravity" and path else {}),
+            **({"models": _gemini_models()} if a["id"] == "gemini" and path else {}),
         })
     out.extend(_custom_agents())
     return out
