@@ -2540,7 +2540,14 @@ def _live_progress(live: "_Live", typ: str, ev: dict) -> None:
 def live_state(project_id: str) -> dict:
     """Instant live progress (real-time tokens + current activity + elapsed) read straight
     from the live session — no transcript parse, so it updates the moment the engine does."""
-    return engines.for_feed(project_id).live_state(project_id)
+    state = engines.for_feed(project_id).live_state(project_id)
+    if not engines.native(project_id):
+        # Pictures GPT draws for this conversation (shell or job queue). They can outlive the turn.
+        from . import gpt_images
+        drawing = gpt_images.live(project_id)
+        if drawing:
+            state = {**state, "image_generations": drawing}
+    return state
 
 
 def _claude_live_state(project_id: str) -> dict:

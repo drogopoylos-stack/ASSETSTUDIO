@@ -1,198 +1,306 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Crosshair, ExternalLink, Loader2, RefreshCw, Send, X } from "lucide-react";
-import { api, fileUrl } from "../api/client";
+import { useEffect, useRef, useState } from "react";
+import { Camera, Crosshair, ExternalLink, Loader2, Monitor, Play, Radio, RefreshCw, Send, X } from "lucide-react";
+import { api, liveStreamWsUrl } from "../api/client";
 import { useStore } from "../store/useStore";
 import { cls } from "./ui";
+import { StreamImg } from "./engine/GameFrame";
+import type { EntryInfo } from "../types";
 
-// CLICK A THING IN THE RUNNING PAGE, AND TELL THE AGENT ABOUT IT.
-//
-// Describing a visual fault in words is three round trips: the agent has to find the component,
-// guess which element it renders, and guess which rule wins. The page knows all three, so the
-// click asks the page — the element under that point, the computed style that actually applies,
-// and a cropped picture of it — and drops the lot into the composer, where it can still be
-// edited before it is sent.
-//
-// WHY A PICTURE AND NOT AN IFRAME. A dev server is another origin, so nothing of ours can run
-// inside an iframe of it: `contentDocument` is null and no listener reaches the DOM. The live
-// link already drives a real Chrome over CDP and that Chrome can read anything, so what is shown
-// here is a frame from that Chrome and the click is sent back through CDP as a FRACTION of the
-// frame. Fractions, not pixels: the frame is captured at the emulated device's ratio and drawn
-// at whatever width this pane happens to be, and a pixel would carry both scale factors.
-//
-// The image is sized `max-w-full max-h-full w-auto h-auto` on purpose. With `object-contain` the
-// element's box includes the letterboxing, so a click near an edge would map to a point the user
-// never aimed at; sized this way the element's box IS the picture.
+type Source = { id: string; name: string };
+type Bridge = {
+  inspectWindow: () => Promise<Source | null>;
+  inspectFrame: (rect: DOMRectInit) => Promise<string>;
+};
+const bridge = (window as Window & { studioBridge?: Bridge }).studioBridge;
+type Point = { x: number; y: number };
+type Mark = { from: Point; to: Point };
+type Mode = "Test" | "Agent" | "Window";
 
-type Pick = Awaited<ReturnType<typeof api.livePick>>;
+function draw(canvas: HTMLCanvasElement, img: HTMLImageElement, mark?: Mark) {
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const c = canvas.getContext("2d")!;
+  c.drawImage(img, 0, 0);
+  if (!mark) return;
+  const x = mark.from.x * canvas.width, y = mark.from.y * canvas.height;
+  const w = mark.to.x * canvas.width - x, h = mark.to.y * canvas.height - y;
+  c.beginPath();
+  if (Math.min(Math.abs(w), Math.abs(h)) < 6) c.arc(x, y, Math.max(14, canvas.width / 60), 0, Math.PI * 2);
+  else c.rect(x, y, w, h);
+  c.lineWidth = Math.max(5, canvas.width / 250);
+  c.strokeStyle = "#141421";
+  c.stroke();
+  c.lineWidth *= .62;
+  c.strokeStyle = "#ffcf49";
+  c.stroke();
+}
+
+function localUrl(raw: string) {
+  const u = new URL(raw);
+  if (!["http:", "https:"].includes(u.protocol) || !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)
+      || u.origin === location.origin) throw new Error("Choose a local app on a different port from Studio.");
+  return u.href;
+}
 
 export function LivePick({ projectId, rootPath, rootName }: {
-  projectId: string;
-  rootPath: string;
-  rootName?: string;
+  projectId: string; rootPath: string; rootName?: string;
 }) {
-  const [shot, setShot] = useState("");
+  const [mode, setMode] = useState<Mode>("Test");
+  const [entries, setEntries] = useState<EntryInfo[]>([]);
+  const [entry, setEntry] = useState<EntryInfo>();
+  const [url, setUrl] = useState("");
+  const [address, setAddress] = useState("");
+  const [source, setSource] = useState<Source>();
+  const [tick, setTick] = useState(0);
+  const [agentUrl, setAgentUrl] = useState("");
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
-  const [got, setGot] = useState<Pick | null>(null);
-  const [mark, setMark] = useState<{ x: number; y: number } | null>(null);
-  const insert = useStore((s) => s.insertIntoComposer);
-  const toast = useStore((s) => s.toast);
-  // Set true on the way IN as well as false on the way out. React's StrictMode mounts a
-  // component, unmounts it and mounts it again; a ref only cleared on unmount would still read
-  // false for the second, real mount, and every answer after an await would be thrown away — a
-  // tab that stays blank in development and works in a build.
-  const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const [shot, setShot] = useState<HTMLImageElement>();
+  const [note, setNote] = useState("");
+  const [mark, setMark] = useState<Mark>();
+  const [ready, setReady] = useState(false);
+  const view = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const drag = useRef<Point>();
+  const attachedView = useRef("");
+  const seq = useRef(0);
+  const insert = useStore(s => s.insertIntoComposer);
+  const toast = useStore(s => s.toast);
 
-  const frame = useCallback(async (open: boolean) => {
-    setErr("");
-    setBusy(open ? "Opening the page…" : "Taking a frame…");
+  function reset(next: Mode) {
+    ++seq.current;
+    setMode(next); setErr(""); setBusy(""); setShot(undefined); setMark(undefined);
+    setReady(false); setSource(undefined); setAgentUrl(""); setTick(n => n + 1);
+  }
+  async function openTest(chosen?: EntryInfo, start = false, manual = "") {
+    reset("Test");
+    setUrl("");
+    const id = seq.current;
+    setBusy(start ? "Starting server..." : "Finding pages...");
     try {
-      if (open) {
-        const o = await api.liveOpen(rootPath);
-        if (o?.error) { setErr(o.error); return; }
+      if (!chosen && !manual && !start) {
+        const r = await api.wsEntries(rootPath);
+        if (id !== seq.current) return;
+        setEntries(r.entries);
+        const saved = localStorage.getItem("inspect-entry:" + rootPath);
+        chosen = r.entries.find(e => e.path === saved) || r.entries[0];
       }
-      const s = await api.liveShot(rootPath);
-      if (!alive.current) return;
-      if (!s.ok || !s.path) { setErr(s.error || "the browser returned no frame"); return; }
-      // The path does not change between frames on a fast machine, so the cache would show the
-      // old picture. The query is what makes the reload real.
-      setShot(fileUrl(s.path) + "&t=" + Date.now());
-      setGot(null);
-      setMark(null);
-    } catch (e: any) {
-      setErr(/404/.test(e?.message || "")
-        ? "Restart the backend to use this — the endpoint is newer than the running process."
-        : e?.message || "could not reach the page");
-    } finally {
-      if (alive.current) setBusy("");
-    }
+      let next = manual || chosen?.dev?.url || "";
+      if (start) {
+        const dev = await api.wsStartDev(chosen?.project || rootPath);
+        if (!dev.ok || !dev.url) throw new Error(dev.error || "No dev server started.");
+        next = dev.url;
+      } else if (!next && chosen) {
+        next = (await api.wsPreviewUrl(chosen.path)).url;
+      }
+      if (id !== seq.current) return;
+      const checked = next ? localUrl(next) : "";
+      if (chosen) localStorage.setItem("inspect-entry:" + rootPath, chosen.path);
+      setEntry(start && chosen ? { ...chosen, dev: { url: checked } } : chosen); setUrl(checked); setAddress(checked);
+    } catch (e: any) { if (id === seq.current) { setUrl(""); setErr(e.message); } }
+    finally { if (id === seq.current) setBusy(""); }
+  }
+
+  useEffect(() => {
+    openTest();
+    return () => { ++seq.current; };
   }, [rootPath]);
 
-  // Open on mount: the tab was opened deliberately, so asking for a second click to see anything
-  // would be a step for nothing.
-  useEffect(() => { frame(true); }, [frame]);
+  // A dev server owns hot reload. A plain HTML entry needs a reload on save.
+  useEffect(() => {
+    if (mode !== "Test" || !entry || entry.dev.url || !url || shot) return;
+    let last = entry.mtime;
+    let alive = true;
+    const timer = window.setInterval(async () => {
+      if (document.hidden) return;
+      const st = await api.wsStat(entry.path).catch(() => null);
+      if (alive && st && last !== st.mtime) {
+        last = st.mtime;
+        setTick(n => n + 1);
+      }
+    }, 1700);
+    return () => { alive = false; clearInterval(timer); };
+  }, [mode, entry, url, shot]);
 
-  async function onPick(ev: React.MouseEvent<HTMLImageElement>) {
-    const r = ev.currentTarget.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2) return;
-    const fx = (ev.clientX - r.left) / r.width;
-    const fy = (ev.clientY - r.top) / r.height;
-    setMark({ x: fx, y: fy });
-    setBusy("Reading the element…");
-    setErr("");
+  async function agentView() {
+    reset("Agent");
+    const id = seq.current;
+    setBusy("Connecting...");
     try {
-      const p = await api.livePick({ project: rootPath, x: fx, y: fy });
-      if (!alive.current) return;
-      if (!p.ok) { setErr(p.error || "nothing is drawn there"); setGot(null); return; }
-      setGot(p);
-    } catch (e: any) {
-      setErr(e?.message || "the pick failed");
-    } finally {
-      if (alive.current) setBusy("");
-    }
+      const o = await api.liveOpen(rootPath);
+      if (id !== seq.current) return;
+      if (o.error || o.ok === false) throw new Error(o.error || o.hint || "This workspace has no live browser tab.");
+      setAgentUrl(liveStreamWsUrl(rootPath, { fps: 12, max_w: 1600, n: id }));
+    } catch (e: any) { if (id === seq.current) setErr(e.message); }
+    finally { if (id === seq.current) setBusy(""); }
+  }
+  useEffect(() => {
+    if (!agentUrl || ready) return;
+    const t = setTimeout(() => setErr("No frames received. Check the live link or switch to Test."), 9000);
+    return () => clearTimeout(t);
+  }, [agentUrl, ready]);
+
+  async function chooseWindow() {
+    try {
+      const picked = await bridge?.inspectWindow();
+      if (picked) { reset("Window"); setSource(picked); }
+    } catch (e: any) { setErr(e.message); }
+  }
+  useEffect(() => {
+    if (!source) return;
+    let closed = false;
+    let stream: MediaStream | undefined;
+    const el = video.current!;
+    const stop = () => stream?.getTracks().forEach(t => t.stop());
+    const fail = () => {
+      if (closed) return;
+      setReady(false); setSource(undefined); setErr("Window closed or unavailable. Choose a running window.");
+    };
+    const constraints = { mandatory: { chromeMediaSource: "desktop", chromeMediaSourceId: source.id,
+      maxFrameRate: 24, maxWidth: 1920 } } as MediaTrackConstraints;
+    navigator.mediaDevices.getUserMedia({ audio: false, video: constraints }).then(s => {
+      stream = s;
+      if (closed) { stop(); return; }
+      s.getVideoTracks()[0].onended = fail;
+      el.srcObject = s;
+      return el.play();
+    }).catch(fail);
+    const hide = () => { if (document.hidden) {setSource(undefined); setReady(false);} };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      closed = true; stop(); el.srcObject = null;
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [source]);
+
+  async function freeze() {
+    const id = seq.current;
+    setErr(""); setBusy("Capturing...");
+    try {
+      const img = new Image();
+      if (mode === "Test") {
+        if (!bridge?.inspectFrame) throw new Error("Use Agent view to capture in a browser, or restart the desktop app.");
+        const { x, y, width, height } = view.current!.getBoundingClientRect();
+        img.src = await bridge.inspectFrame({ x, y, width, height });
+      } else {
+        const media = mode === "Window" ? video.current! : view.current!.querySelector("img")!;
+        const tmp = document.createElement("canvas");
+        tmp.width = media instanceof HTMLVideoElement ? media.videoWidth : media.naturalWidth;
+        tmp.height = media instanceof HTMLVideoElement ? media.videoHeight : media.naturalHeight;
+        tmp.getContext("2d")!.drawImage(media, 0, 0);
+        img.src = tmp.toDataURL();
+      }
+      attachedView.current = mode === "Test" ? url.split(/[?#]/)[0] : mode === "Window" ? source?.name || "" : "agent browser";
+      await img.decode();
+      if (id === seq.current) { setShot(img); setMark(undefined); }
+    } catch (e: any) { if (id === seq.current) setErr(e.message || "Capture failed."); }
+    finally { if (id === seq.current) setBusy(""); }
+  }
+  useEffect(() => { if (shot && canvas.current) draw(canvas.current, shot, mark); }, [shot, mark]);
+  function point(e: React.PointerEvent<HTMLCanvasElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    const clamp = (n: number) => Math.max(0, Math.min(1, n));
+    return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) };
+  }
+  async function attach() {
+    if (!canvas.current || !shot) return;
+    const id = seq.current;
+    setBusy("Attaching...");
+    try {
+      const blob = await new Promise<Blob | null>(resolve => canvas.current!.toBlob(resolve, "image/png"));
+      if (!blob) throw new Error("Could not encode the screenshot.");
+      const where = attachedView.current;
+      let text = "Inspect screenshot of " + (where || rootName) + " (" + shot.width + " x " + shot.height + ").";
+      if (mark) {
+        const x = (mark.from.x + mark.to.x) / 2, y = (mark.from.y + mark.to.y) / 2;
+        text += " Yellow mark centered at " + Math.round(100*x) + "% across, " + Math.round(100*y) + "% down.";
+        if (mode === "Agent") {
+          const picked = await api.livePick({ project: rootPath, x, y, shot: false }).catch(() => null);
+          if (picked?.ok && picked.prompt) text += "\nLive element at this point when attached\n" + picked.prompt;
+        }
+      }
+      const upload = await api.wsUploadImage(rootPath, blob, "inspect.png");
+      if (id !== seq.current) return;
+      insert(projectId, text + (note.trim() ? "\nRequested change: " + note.trim() : ""), upload.path);
+      toast("Screenshot added to your chat draft", "ok");
+      setShot(undefined); setNote(""); setErr("");
+    } catch (e: any) { if (id === seq.current) setErr(e.message); }
+    finally { if (id === seq.current) setBusy(""); }
   }
 
-  function send() {
-    if (!got?.prompt) return;
-    insert(projectId, got.prompt);
-    toast("Sent to the composer — add a sentence and press Enter", "ok");
-  }
 
+  const button = "inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 hover:bg-panel2 disabled:opacity-50";
   return (
-    <div className="h-full flex flex-col bg-bg min-h-0">
-      <div className="shrink-0 flex items-center gap-2 px-2 py-1.5 border-b border-line text-xs bg-panel">
-        <Crosshair size={13} className="text-brand" />
-        <span className="font-semibold">Inspect</span>
-        <span className="text-muted truncate">· {rootName || rootPath}</span>
-        {busy && <span className="flex items-center gap-1 text-muted"><Loader2 size={11} className="animate-spin" /> {busy}</span>}
-        <button className="ml-auto chip hover:text-text disabled:opacity-50" disabled={!!busy}
-          onClick={() => frame(false)} title="Take the frame again"><RefreshCw size={11} /> Frame</button>
-        <button className="chip hover:text-text disabled:opacity-50" disabled={!!busy}
-          onClick={() => frame(true)} title="Open (or re-open) the project's page in the shared browser">
-          <ExternalLink size={11} /> Open page
-        </button>
+    <div className="h-full min-h-0 flex flex-col bg-bg">
+      <div className="shrink-0 flex items-center flex-wrap gap-1 p-1.5 border-b border-line bg-panel text-xs">
+        {shot ? <>
+          <Crosshair size={15} className="text-brand ml-1" />
+          <span className="text-muted">Click to circle or drag a box</span>
+          <button className={cls(button, "ml-auto")} disabled={!!busy} onClick={() => setMark(undefined)}>Clear mark</button>
+          <button className={button} disabled={!!busy} onClick={() => {setShot(undefined); setErr("");}}><X size={14} /> Back to live</button>
+        </> : <>
+          <button className={cls(button, mode === "Test" && "bg-brand/15 text-brand")}
+            onClick={() => openTest(entry, false, url)}><Play size={13} /> Test</button>
+          <button className={cls(button, mode === "Agent" && "bg-brand/15 text-brand")} onClick={agentView}><Radio size={13} /> Agent</button>
+          {bridge?.inspectWindow && <button className={cls(button, mode === "Window" && "bg-brand/15 text-brand")}
+            onClick={chooseWindow}><Monitor size={13} /> Window</button>}
+          <span className="flex-1" />
+          {mode === "Window" && <button className={button} onClick={() => openTest(entry, false, url)}>Stop</button>}
+          {mode === "Test" && url && <button className={button} title="Open in browser" onClick={() => api.wsOpenUrl(url).catch(e => setErr(e.message))}><ExternalLink size={14} /></button>}
+          {mode !== "Window" && <button className={button} title="Reload view" onClick={() => mode === "Test" ? openTest(entry, false, url) : agentView()}><RefreshCw size={14} /></button>}
+          <button className={cls(button, "text-brand bg-brand/10")} disabled={!!busy || !ready} onClick={freeze}><Camera size={14} /> Mark up</button>
+        </>}
       </div>
-
-      {err && (
-        <div className="shrink-0 px-2 py-1.5 text-[11px] text-danger bg-danger/10 border-b border-danger/30">
-          {err}
-        </div>
+      {!shot && mode === "Test" && (
+        <form className="flex items-center gap-1 p-1.5 border-b border-line text-xs" onSubmit={e => { e.preventDefault(); openTest(undefined, false, address); }}>
+          <select aria-label="Workspace pages" className="input !py-1 max-w-[36%] min-w-0" value={entry?.path || ""}
+            onChange={e => openTest(entries.find(row => row.path === e.target.value))}>
+            <option value="">Find pages</option>
+            {entries.map(row => <option key={row.path} value={row.path}>{row.rel}</option>)}
+          </select>
+          <input aria-label="Local preview URL" value={address} onChange={e => setAddress(e.target.value)}
+            className="input !py-1 flex-1 min-w-0" placeholder="http://localhost:5173" />
+          <button className={button} type="submit">Go</button>
+          {(entry?.dev.script || !url) && <button type="button" className={cls(button, "text-brand")}
+            disabled={!!busy} onClick={() => openTest(entry, true)}>Start dev</button>}
+        </form>
       )}
-
-      <div className="flex-1 flex min-h-0">
-        <div className="flex-1 min-w-0 flex items-center justify-center p-2 overflow-auto relative">
-          {shot ? (
-            <div className="relative">
-              <img src={shot} alt="the running page" onClick={onPick}
-                className="max-w-full max-h-full w-auto h-auto cursor-crosshair rounded border border-line" />
-              {mark && (
-                <span className="pointer-events-none absolute h-3 w-3 -ml-1.5 -mt-1.5 rounded-full border-2 border-brand bg-brand/30"
-                  style={{ left: `${mark.x * 100}%`, top: `${mark.y * 100}%` }} />
-              )}
+      {!shot && source && <div className="text-xs text-muted truncate px-3 py-1">{source.name} · Test in the original window</div>}
+      {busy && <div className="flex items-center gap-2 p-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" />{busy}</div>}
+      {err && <div className="text-xs text-warn p-2 break-words">{err}</div>}
+      <div className="flex-1 min-h-0 relative overflow-hidden bg-black/30">
+        <div ref={view} className={cls("absolute inset-0", shot && "invisible")}>
+          {mode === "Test" && url && <iframe key={tick} title="Test workspace" src={url} onLoad={() => setReady(true)}
+            sandbox="allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals" allow="fullscreen; gamepad; autoplay"
+            className="w-full h-full border-0 bg-white" />}
+          {mode === "Agent" && agentUrl && <StreamImg key={agentUrl} url={agentUrl} title="Live agent browser"
+            onLoad={() => {setReady(true); setErr("");}} />}
+          {mode === "Window" && source && <video ref={video} className="h-full w-full object-contain" muted playsInline onPlaying={() => setReady(true)} />}
+          {!busy && !ready && <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+            <div className="text-center max-w-sm p-4 text-xs text-muted leading-relaxed">
+              {mode === "Test" && !url ? "Pick a page, enter a local address, or choose Window for a running desktop app." :
+                mode === "Window" && !source ? "Choose a window to resume." : "Waiting for the live view..."}
             </div>
-          ) : (
-            <div className="text-muted/60 text-xs leading-relaxed max-w-sm text-center">
-              {busy ? "…" : "No frame yet. The live game link must be on, and the project needs a page a browser can open."}
-            </div>
-          )}
+          </div>}
         </div>
-
-        <div className="w-80 shrink-0 border-l border-line bg-panel/40 flex flex-col min-h-0">
-          {!got ? (
-            <div className="p-3 text-[11px] text-muted/70 leading-relaxed">
-              Click anything in the picture. The page answers with what is under that point — the
-              element, the computed style that applies to it, and a crop of it — and the whole lot
-              goes into the composer for the agent.
-            </div>
-          ) : (
-            <>
-              <div className="flex-1 min-h-0 overflow-auto p-2 space-y-2 text-[11px]">
-                <div className="font-mono text-text break-all">
-                  &lt;{got.tag}
-                  {got.id && <span className="text-brand"> #{got.id}</span>}
-                  {(got.classes || []).slice(0, 4).map((c) => <span key={c} className="text-ok"> .{c}</span>)}
-                  &gt;
-                </div>
-                {got.selector && <div className="font-mono text-muted break-all">{got.selector}</div>}
-                {got.box && (
-                  <div className="text-muted tabular-nums">
-                    {got.box.w}×{got.box.h} at ({got.box.x}, {got.box.y})
-                  </div>
-                )}
-                {got.canvas && (
-                  <div className="text-warn leading-snug">
-                    This page draws into one canvas — the point is ({got.canvas.x}, {got.canvas.y})
-                    of a {got.canvas.width}×{got.canvas.height} backing store.
-                  </div>
-                )}
-                {got.text && <div className="text-text/80 break-words">“{got.text}”</div>}
-                {got.crop && (
-                  <img src={fileUrl(got.crop) + "&t=" + Date.now()} alt="the element"
-                    className="max-w-full rounded border border-line bg-panel2" />
-                )}
-                {got.css && Object.keys(got.css).length > 0 && (
-                  <div className="rounded border border-line overflow-hidden">
-                    {Object.entries(got.css).map(([k, v]) => (
-                      <div key={k} className="flex gap-2 px-1.5 py-0.5 font-mono odd:bg-panel2/40">
-                        <span className="text-muted shrink-0">{k}</span>
-                        <span className="text-text/85 break-all">{v}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="shrink-0 p-2 border-t border-line flex gap-2">
-                <button className="btn-primary !py-1 !px-2 text-xs flex-1" onClick={send}>
-                  <Send size={12} /> Send to the agent
-                </button>
-                <button className={cls("chip hover:text-text")} title="Forget this pick"
-                  onClick={() => { setGot(null); setMark(null); }}><X size={12} /></button>
-              </div>
-            </>
-          )}
-        </div>
+        {shot && <div className="absolute inset-0 flex items-center justify-center">
+          <canvas ref={canvas} className="max-w-full max-h-full cursor-crosshair touch-none"
+            onPointerDown={e => {
+              if (busy) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              drag.current = point(e); setMark({ from: drag.current, to: drag.current });
+            }}
+            onPointerMove={e => { if (drag.current) setMark({ from: drag.current, to: point(e) }); }}
+            onPointerUp={e => { if (drag.current) setMark({ from: drag.current, to: point(e) }); drag.current = undefined; }}
+            onPointerCancel={() => { drag.current = undefined; }} />
+        </div>}
       </div>
+      {shot && <form className="flex items-center p-2 border-t border-line gap-2" onSubmit={e => {e.preventDefault(); attach();}}>
+        <input className="input min-w-0 flex-1 text-xs" placeholder="What should change here?" aria-label="Requested change"
+          value={note} onChange={e => setNote(e.target.value)} />
+        <button className="btn-primary text-xs" disabled={!!busy}><Send size={13} /> Add to chat</button>
+      </form>}
     </div>
   );
 }

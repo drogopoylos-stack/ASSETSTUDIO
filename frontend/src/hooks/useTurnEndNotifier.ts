@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { api } from "../api/client";
+import { useStore } from "../store/useStore";
 
 /**
  * Native OS notification when a workspace finishes a turn.
@@ -82,9 +83,27 @@ export function useTurnEndNotifier() {
       let statuses: Record<string, boolean>;
       let agents: Record<string, string>;
       try {
+        const requestedAt = Date.now();
         const r = await api.liveStatus();
         statuses = r.statuses || {};
         agents = r.agents || {};
+        if (alive) {
+          const receivedAt = Date.now();
+          const { liveWork, ccLive } = useStore.getState();
+          // Keep tracking turns if the desktop has only refreshed its frontend so far.
+          const work = r.work ?? Object.fromEntries(Object.entries(agents).flatMap(([id, agent]) => {
+            if (!statuses[id]) return [];
+            const key = agent === "claude" ? id : `${agent}--${id}`;
+            const recent = ccLive[key];
+            const prev = liveWork.work[key];
+            const elapsed = recent?.state.working && recent.state.elapsed > 0
+              ? recent.state.elapsed + (receivedAt - recent.at) / 1000
+              : prev ? prev.elapsed + (receivedAt - liveWork.receivedAt) / 1000 : 0;
+            return [[key, { agent, elapsed, activity: recent?.state.activity || "Working",
+              subagents: r.running_agents?.[id] }]];
+          }));
+          useStore.setState({ liveWork: { work, requestedAt, receivedAt } });
+        }
       } catch {
         // Backend down or restarting. Drop the baseline — comparing against a snapshot from
         // before an outage would fire for every workspace the moment it returns.

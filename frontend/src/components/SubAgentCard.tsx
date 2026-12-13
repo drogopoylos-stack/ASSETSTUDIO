@@ -4,6 +4,7 @@ import {
   Maximize2, Search, Terminal, Wrench,
 } from "lucide-react";
 import type { SubAgent } from "../types";
+import { friendlyModel } from "./modelLabel";
 import { cls } from "./ui";
 
 // A subagent, drawn as something you can actually audit.
@@ -61,6 +62,47 @@ export function SubAgentCard({ agent, cli, onOpen, compact, openOnClick }: {
   const label = a.description || a.agent_type || "subagent";
   const edited = a.touched?.edited || [];
 
+  // Cost and effort, always visible. This is the number nobody could see before: a research agent
+  // can spend more than the conversation that sent it.
+  //
+  // WHERE THEY GO DEPENDS ON THE ROOM. In a narrow card - `compact`: the Agents panel on the rail, a
+  // subagent pane's header - they get a row of their own under the name. They used to share the
+  // name's row and never shrink, so when the model + effort label made that row wider, the card's
+  // overflow clipped the open button off its right end and squeezed the name to nothing: the
+  // Agents panel lost the way to watch an agent live (2026-10-08). In a wide card they stay on the
+  // name's row, but they shrink and clip themselves before the name or the open button can go.
+  const glance = (
+    <>
+      {/* Model and effort as they REALLY ran, read from the agent's own transcript. An agent cannot
+          see its own effort, so asking it is no check; this is. */}
+      {!!a.model && <Stat icon={<Gauge size={11} className="text-muted/60" />}
+        value={(friendlyModel(a.model) || a.model) + (a.effort ? ` · ${a.effort}` : "")} label=""
+        title={`Ran on ${a.model}${a.effort ? ` at ${a.effort} effort` : " (this model has no effort setting)"}`
+          + " - read from the agent's own transcript, not from what it says about itself."} />}
+      {!!a.ms && <Stat icon={<Clock size={11} className="text-muted/60" />}
+        value={fmtMs(a.ms)} label="" title="wall clock" />}
+      {!!a.tokens && <Stat icon={<Coins size={11} className="text-muted/60" />}
+        value={fmtTok(a.tokens)} label="tok"
+        title={`${a.tokens.toLocaleString()} new tokens: ${(u.input + u.cache_write).toLocaleString()} `
+          + `input and ${u.output.toLocaleString()} output, each API call counted once.`
+          + (u.cache_read ? ` Another ${u.cache_read.toLocaleString()} were the same context read `
+            + "again from the cache, at a small part of the price — open the card to see them." : "")} />}
+      {!!a.cost && <Stat value={fmtUsd(a.cost)} label="" tone="text-warn/90"
+        title={"API list price of this agent's own tokens, at the CLI's own rate card. "
+          + "Your Max plan is not charged this — it is here so two agents, two models or "
+          + "two effort levels can be compared."} />}
+      {!!a.tools && <Stat icon={<Wrench size={11} className="text-muted/60" />}
+        value={String(a.tools)} label="" title="tool calls" />}
+      {(st.added > 0 || st.removed > 0) && (
+        <span className="font-mono tabular-nums whitespace-nowrap" title="lines written">
+          <span className="text-ok">+{st.added}</span>
+          <span className="text-muted/40">/</span>
+          <span className="text-danger">−{st.removed}</span>
+        </span>
+      )}
+    </>
+  );
+
   return (
     <div className={cls("min-w-0", cli ? "font-mono text-[13px]" : "")}>
       <div className={cls("rounded border overflow-hidden",
@@ -80,44 +122,24 @@ export function SubAgentCard({ agent, cli, onOpen, compact, openOnClick }: {
                       : <ChevronRight size={12} className="text-muted" />}
               </button>
               <button onClick={() => onOpen(a.agent_id)} title="Open its work in a pane"
-                className="min-w-0 flex-1 text-left truncate font-medium hover:text-brand">
+                className="min-w-[5rem] flex-1 text-left truncate font-medium hover:text-brand">
                 {label}
               </button>
             </span>
           ) : (
             <button onClick={() => setOpen((v) => !v)}
-              className="flex items-center gap-1 min-w-0 flex-1 text-left hover:text-brand">
+              className="flex items-center gap-1 min-w-[5rem] flex-1 text-left hover:text-brand">
               {open ? <ChevronDown size={12} className="shrink-0 text-muted" />
                     : <ChevronRight size={12} className="shrink-0 text-muted" />}
               <span className="truncate font-medium">{label}</span>
             </button>
           )}
 
-          {/* Cost and effort, always visible. This is the number nobody could see before: a
-              research agent can spend more than the conversation that sent it. */}
-          <span className="hidden sm:flex items-center gap-3 text-[11px] shrink-0">
-            {!!a.ms && <Stat icon={<Clock size={11} className="text-muted/60" />}
-              value={fmtMs(a.ms)} label="" title="wall clock" />}
-            {!!a.tokens && <Stat icon={<Coins size={11} className="text-muted/60" />}
-              value={fmtTok(a.tokens)} label="tok"
-              title={`${a.tokens.toLocaleString()} new tokens: ${(u.input + u.cache_write).toLocaleString()} `
-                + `input and ${u.output.toLocaleString()} output, each API call counted once.`
-                + (u.cache_read ? ` Another ${u.cache_read.toLocaleString()} were the same context read `
-                  + "again from the cache, at a small part of the price — open the card to see them." : "")} />}
-            {!!a.cost && <Stat value={fmtUsd(a.cost)} label="" tone="text-warn/90"
-              title={"API list price of this agent's own tokens, at the CLI's own rate card. "
-                + "Your Max plan is not charged this — it is here so two agents, two models or "
-                + "two effort levels can be compared."} />}
-            {!!a.tools && <Stat icon={<Wrench size={11} className="text-muted/60" />}
-              value={String(a.tools)} label="" title="tool calls" />}
-            {(st.added > 0 || st.removed > 0) && (
-              <span className="font-mono tabular-nums whitespace-nowrap" title="lines written">
-                <span className="text-ok">+{st.added}</span>
-                <span className="text-muted/40">/</span>
-                <span className="text-danger">−{st.removed}</span>
-              </span>
-            )}
-          </span>
+          {!compact && (
+            <span className="hidden sm:flex items-center gap-3 text-[11px] min-w-0 overflow-hidden">
+              {glance}
+            </span>
+          )}
 
           {/* Work sent to ANOTHER engine, not a Task agent: say which, because the cost and the
               minutes on this card are that engine's, and the file it produced is the result. */}
@@ -140,12 +162,44 @@ export function SubAgentCard({ agent, cli, onOpen, compact, openOnClick }: {
             <span className="shrink-0 text-[10px] px-1 rounded bg-panel2 text-muted/70">bg</span>
           )}
           {onOpen && a.agent_id && (
-            <button onClick={() => onOpen(a.agent_id)} title="Open this agent in its own pane"
+            <button onClick={() => onOpen(a.agent_id)} title="Open this agent in its own pane and watch it work"
               className="shrink-0 p-0.5 rounded text-muted/60 hover:text-brand">
               <Maximize2 size={12} />
             </button>
           )}
         </div>
+        {compact && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-8 pr-2.5 pb-1.5 -mt-0.5 text-[11px] min-w-0">
+            {glance}
+          </div>
+        )}
+        {/* WHAT IT IS DOING NOW, on the closed card. The card used to say only that it was running,
+            so a background agent working for forty minutes showed a spinner and a cost and
+            nothing else. Same source and wording as the bottom-bar pill. Its thinking has no
+            text to show: the CLI writes an empty thinking block for this model, so "thinking"
+            is said, not quoted. */}
+        {(a.running || a.open) && a.activity && (a.activity.phase === "generating" || a.activity.tool) && (
+          <button type="button" onClick={() => onOpen && a.agent_id && onOpen(a.agent_id)}
+            title={onOpen ? "Open this agent in its own pane and watch every step live" : undefined}
+            className={cls("w-full flex items-baseline gap-1.5 pl-8 pr-2.5 pb-1.5 -mt-0.5 text-[11px] font-mono min-w-0 text-left",
+              onOpen ? "hover:bg-brand/[0.05] cursor-pointer" : "cursor-default")}>
+            {a.activity.phase === "generating" ? (
+              <>
+                <span className="text-brand shrink-0 animate-pulse">thinking</span>
+                <span className="truncate text-muted/60">
+                  {a.activity.tool ? `after ${a.activity.tool}` : ""}
+                  {!!a.idle_s && a.idle_s > 20 ? ` · ${fmtMs(a.idle_s * 1000)}` : ""}
+                </span>
+              </>
+            ) : (
+              <>
+                <Terminal size={10} className="text-brand shrink-0 self-center" />
+                <span className="text-brand shrink-0">{a.activity.tool}</span>
+                <span className="truncate text-muted/80">{a.activity.detail}</span>
+              </>
+            )}
+          </button>
+        )}
 
         {/* WHAT IT IS DOING RIGHT NOW, without opening anything.
             The pill has shown this since it was added, but the card — which is what you actually
@@ -181,7 +235,8 @@ export function SubAgentCard({ agent, cli, onOpen, compact, openOnClick }: {
         {open && (
           <div className="border-t border-line/70 px-2.5 py-2 space-y-2 text-[11px]">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted">
-              {a.model && <Stat value={a.model} label="" title="the model actually served" />}
+              {a.model && <Stat value={a.model + (a.effort ? ` · ${a.effort}` : "")} label=""
+                title="the model and effort actually served, from the agent's own transcript" />}
               {!!a.agent_type && <Stat value={a.agent_type} label="agent" />}
               {!!a.turns && <Stat value={String(a.turns)} label="calls" title="API calls, each counted once" />}
               {!!a.status && <Stat value={a.status} label=""

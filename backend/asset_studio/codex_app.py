@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from . import fsutil
+from .command_progress import CommandProgress
 from .config import DATA_DIR, settings
 
 CODEX_PREFIX = "codex--"
@@ -1034,6 +1035,7 @@ class _Conv:
         self.mode = "full"
         self.planner = False
         self.approvals: list[dict] = []
+        self.images: dict[str, CommandProgress] = {}   # pictures being drawn now, by item id
         self.input_requests: list[dict] = []
         self.queue: list[dict] = []
         self.subs: dict[str, dict] = {}
@@ -1602,6 +1604,7 @@ def _compact(conv: _Conv, srv: AppServer) -> dict:
 
 
 def _begin(conv: _Conv) -> None:
+    conv.images.clear()
     conv.working = True
     conv.turn_started = time.time()
     conv.text, conv.kind, conv.activity, conv.retry = "", "", "Thinking", ""
@@ -1835,6 +1838,9 @@ def _on_main_note(conv: _Conv, tid: str, method: str, p: dict) -> None:
         typ = item.get("type")
         with conv.lock:
             conv.retry = ""
+            if typ == "imageGeneration" and item.get("id"):
+                conv.images.setdefault(item["id"], CommandProgress("codex-images", conv.model or "default",
+                                                                   "Generating image"))
             if typ != "userMessage":
                 conv.activity = _activity(item)
             if typ == "agentMessage":
@@ -1868,6 +1874,11 @@ def _on_main_note(conv: _Conv, tid: str, method: str, p: dict) -> None:
                 conv.text = ""
         if typ == "imageGeneration":
             item = _keep_image(conv, item)
+            with conv.lock:
+                image = conv.images.pop(item.get("id"), None)
+            if image is not None:
+                image.finish(bool(item.get("studioRel") or item.get("savedPath")) and not item.get("failure")
+                             and item.get("status") not in ("failed", "interrupted"))
         if typ == "subAgentActivity" and item.get("agentThreadId"):
             sub = str(item["agentThreadId"])
             _adopt(sub, tid)
@@ -2300,12 +2311,13 @@ def live_state(project_id: str) -> dict:
         tokens = max(0, c.out_now - c.out_base)
         gen = c.gen_s + ((time.time() - c.msg_started) if c.msg_started else 0.0)
         activity = "Waiting for your answer" if c.approvals else (c.retry[:64] if c.retry else c.activity)
+        images = [{"id": item_id, **image.snapshot()} for item_id, image in c.images.items()]
         return {"working": True, "tokens": tokens, "activity": activity,
                 "elapsed": round(time.time() - c.turn_started, 1) if c.turn_started else 0.0,
                 "text": c.text[-6000:], "kind": c.kind if c.text else "",
                 "compacting": activity.startswith("Compacting"),
                 "tps": round(tokens / gen, 1) if gen > 0.4 and tokens else 0.0,
-                "gen_s": round(gen, 1), "model": c.model}
+                "gen_s": round(gen, 1), "model": c.model, "image_generations": images}
 
 
 def _publish(conv: _Conv, force: bool = False) -> None:
@@ -3055,10 +3067,10 @@ def events_for(thread_id: str, pid: str, root: str = "", tail_bytes: int = 0) ->
                 tools += 1
             elif typ == "imageGeneration":
                 fail = it.get("failure")
+                rel = it.get("studioRel") or it.get("savedPath") or ""
                 ev.append({"kind": "tool", "ts": ts, "at": at, "tool": "ImageGen", "title": "Generate image",
                            "icon": "tool", "subtitle": str(it.get("revisedPrompt") or "")[:220],
-                           **({"ok": False} if fail else {})})
-                rel = it.get("studioRel") or it.get("savedPath") or ""
+                           "ok": bool(rel) and not fail and it.get("status") not in ("failed", "interrupted")})
                 if rel:
                     ev.append({"kind": "text", "ts": ts, "at": at, "text": str(rel)})
                 elif fail:

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { MoreHorizontal, Sparkles, Square } from "lucide-react";
 import { api } from "../api/client";
 import { activeJobs, TabId, useStore } from "../store/useStore";
-import { cls, pollWhileVisible } from "./ui";
+import { cls } from "./ui";
+import { JobProgress } from "./TopJobProgress";
 
 
 
@@ -26,6 +27,7 @@ const ALL_TABS: { id: TabId; label: string; short?: string }[] = [
   { id: "image", label: "Image" },
   { id: "video", label: "Video" },
   { id: "studio2d", label: "2D Studio", short: "2D" },
+  { id: "videostudio", label: "Video Studio", short: "Video" },
   { id: "studio3d", label: "3D Studio", short: "3D" },
   { id: "texture", label: "Texture" },
   { id: "rig", label: "Rig & Animate", short: "Rig&A" },
@@ -34,10 +36,11 @@ const ALL_TABS: { id: TabId; label: string; short?: string }[] = [
   { id: "jobs", label: "Jobs" },
   { id: "compare", label: "Compare" },
   { id: "servers", label: "Servers" },
+  { id: "videoloop", label: "Video Loop", short: "Video" },
   { id: "settings", label: "Settings" },
 ];
 
-export default function TopNav() {
+export default function TopNav({ showJobProgress }: { showJobProgress: boolean }) {
   const { tab, setTab, jobs, missionFont, setMissionFont, wsFont, setWsFont } = useStore();
   const enabledTabs = useStore((s) => s.enabledTabs);
   // Settings → Plugins decides what's here. Before the list has loaded (null) show
@@ -72,7 +75,8 @@ export default function TopNav() {
   }
 
   return (
-    <div className="h-11 shrink-0 border-b border-line bg-panel flex items-center px-2 gap-1">
+    <div className="shrink-0 border-b border-line bg-panel">
+      <div className="h-11 flex items-center px-2 gap-1">
       <Sparkles size={18} className="text-brand shrink-0 mx-1" />
 
       <div ref={scrollRef} className="flex items-center gap-1 overflow-x-auto flex-1 no-scrollbar">
@@ -131,6 +135,8 @@ export default function TopNav() {
         </div>
       )}
 
+      {showJobProgress && <JobProgress className="ml-1 text-xs" />}
+
       {/* global stop — auto-appears only while something is running (keeps the bar clean otherwise).
           Theme picker moved to Settings → Appearance for space. */}
       {running > 0 && (
@@ -140,6 +146,8 @@ export default function TopNav() {
           <Square size={13} className="fill-danger" /> Stop ({running})
         </button>
       )}
+      </div>
+
     </div>
   );
 }

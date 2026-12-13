@@ -132,12 +132,13 @@ export function SkillsBrowser({ lib, layout, empty }: {
   empty: React.ReactNode;
 }) {
   const [q, setQ] = useState("");
-  const [onlyOn, setOnlyOn] = useState(false);
+  const [state, setState] = useState<"All" | "Active" | "Inactive">("All");
+  const onlyOn = state === "Active";
   const [picked, setPicked] = useState("all");
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   const [opened, setOpened] = useState("");
 
-  const pool = useMemo(() => (onlyOn ? lib.skills.filter((s) => s.enabled) : lib.skills), [lib.skills, onlyOn]);
+  const pool = useMemo(() => (state === "All" ? lib.skills : lib.skills.filter((s) => s.enabled === (state === "Active"))), [lib.skills, state]);
   const sections = useMemo(() => sectionsOf(pool, lib.groups), [pool, lib.groups]);
   const everyGroup = useMemo(() => sectionsOf(lib.skills, lib.groups), [lib.skills, lib.groups]);
   const hits = useMemo(() => searchSkills(pool, lib.groups, q), [pool, lib.groups, q]);
@@ -170,7 +171,7 @@ export function SkillsBrowser({ lib, layout, empty }: {
     return sections.map((sec) => {
       const Icon = iconOf(sec.group.id);
       // With "on only" there are few rows and the point is to read them, so nothing is folded.
-      const open = onlyOn || unfolded.has(sec.group.id);
+      const open = state !== "All" || unfolded.has(sec.group.id);
       const flip = () => setUnfolded((f) => {
         const n = new Set(f);
         if (n.has(sec.group.id)) n.delete(sec.group.id); else n.add(sec.group.id);
@@ -203,10 +204,15 @@ export function SkillsBrowser({ lib, layout, empty }: {
     <div className="flex items-center gap-2 mb-2">
       <input className="input flex-1 min-w-0 text-sm" value={q} placeholder="Search name, purpose or category"
         aria-label="Search skills" onChange={(e) => setQ(e.target.value)} />
-      <button type="button" aria-pressed={onlyOn} onClick={() => setOnlyOn((v) => !v)}
-        className={cls("chip shrink-0 tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-brand",
-          onlyOn ? "!bg-brand-600 !border-brand-600 text-white" : "hover:text-text")}
-        title="Show only the skills that are on">On · {on}</button>
+      <div className="flex items-center shrink-0 rounded-lg border border-line p-0.5 bg-bg">
+        {([["All", lib.skills.length], ["Active", on], ["Inactive", lib.skills.length - on]] as const).map(([label, n]) => (
+          <button key={label} type="button" onClick={() => setState(label)} aria-pressed={state === label}
+            className={cls("px-2 py-1 text-[11px] rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+              state === label ? "text-brand bg-brand/15" : "text-muted hover:text-text")}>
+            {label} <span className="tabular-nums opacity-75">{n}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
   const errLine = lib.err && <div className="text-xs text-danger mb-2">{lib.err}</div>;

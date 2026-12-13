@@ -30,7 +30,7 @@ export function codexModeOf(m: string): string {
 }
 
 const EFFORT_NAMES: Record<string, string> = {
-  none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "X-High", max: "Max", ultra: "Ultra",
+  none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "X-High", max: "Max", ultra: "Ultra", persistent: "Persistent",
 };
 export const codexEffortLabel = (e: string) => EFFORT_NAMES[e] || e;
 
@@ -74,10 +74,12 @@ export async function refreshCodex(fresh = false) {
   try {
     const s = await api.codexStatus(fresh);
     const was = !!st.status?.ready;
+    const versionChanged = s.version !== st.status?.version;
     st.status = s;
     st.err = "";
     notify();
-    if (s.ready && (!was || !st.models.length || Date.now() - st.modelsAt > 300_000)) await refreshModels(!was);
+    if (s.ready && (fresh || !was || versionChanged || !st.models.length || Date.now() - st.modelsAt > 300_000))
+      await refreshModels(fresh || !was || versionChanged);
   } catch (e: any) {
     st.err = e?.message || "the backend did not answer";
     notify();
@@ -238,7 +240,7 @@ export function CodexSignIn({ status }: { status: CodexStatus }) {
           {busy === "device" ? <Loader2 size={11} className="animate-spin" /> : null} Use a code
         </button>
         <button className={btn} disabled={!!busy} onClick={() => setKeyOpen((v) => !v)}><KeyRound size={11} /> Use an API key</button>
-        <button className={btn} disabled={!!busy} onClick={() => act("check", () => api.codexRecheck().then(() => refreshCodex()))}>
+        <button className={btn} disabled={!!busy} onClick={() => act("check", () => api.codexRecheck().then(() => refreshCodex(true)))}>
           {busy === "check" ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} Check again
         </button>
       </div>

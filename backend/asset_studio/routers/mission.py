@@ -18,6 +18,32 @@ def overview(force: bool = False):
     return mission.overview(force=force)
 
 
+@router.get("/rail")
+def rail():
+    """Two facts per project for the workspace list's colours: when it last did anything, and
+    whether its last turn ended on a question to you. Read from the cached overview (which
+    refreshes itself in the background), so a poll of this costs nothing. Keys are lower-case:
+    the overview names a project by its transcript folder, whose drive letter can be either case."""
+    ov = mission.overview()
+    out = {str(p.get("id", "")).lower(): {
+        "last": p.get("last_activity") or 0,
+        "awaiting": bool(p.get("awaiting_input")),
+        "elapsed": 0.0,
+    } for p in (ov.get("projects") or []) if p.get("id")}
+    # How long the running turn has run, for the working rows' timer. In memory, no file read.
+    for pid in list(cc_session._live.keys()):
+        try:
+            st = cc_session.live_state(pid)
+        except Exception:
+            continue
+        if st.get("working") and st.get("elapsed"):
+            pfx = mission.alt_prefix(pid)
+            key = (pid[len(pfx):] if pfx else pid).lower()
+            row = out.setdefault(key, {"last": 0, "awaiting": False, "elapsed": 0.0})
+            row["elapsed"] = max(row["elapsed"], float(st["elapsed"]))
+    return {"projects": out}
+
+
 @router.get("/projects/{project_id}/feed")
 def project_feed(project_id: str, limit: int = 50, session: str = "", kinds: str = ""):
     """Terminal-style live tail of a project's transcript (default newest, or a

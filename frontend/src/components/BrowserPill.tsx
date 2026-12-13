@@ -144,7 +144,7 @@ export function BrowserPill({ count, compact }: { count: number; compact?: boole
             {strays.length > 0 && (
               <div className="px-3 py-2.5">
                 <div className="text-[10px] uppercase tracking-wide text-muted mb-1.5">
-                  Not started by this Studio — {strays.length} browser{strays.length > 1 ? "s" : ""},
+                  Other headless browsers — {strays.length} browser{strays.length > 1 ? "s" : ""},
                   {" "}{(strayMb / 1024).toFixed(2)} GB
                 </div>
                 <div className="space-y-1">

@@ -99,6 +99,17 @@ body {
   background: transparent;
 }
 
+/* Use the project list's right padding for the scrollbar, even before it overflows. */
+.explorer-projects {
+  scrollbar-gutter: stable;
+}
+.explorer-projects::-webkit-scrollbar {
+  width: 4px;
+}
+.explorer-projects::-webkit-scrollbar-thumb {
+  background: rgb(var(--c-muted) / 0.55);
+}
+
 @layer components {
   .card {
     @apply bg-panel border border-line rounded-xl shadow-card;
@@ -373,5 +384,51 @@ html[data-skin="cli"],
 
 /* One shot, then gone. `animate-pulse` loops, which reads as "something is wrong here" rather
    than "this is the pane you asked for". */
+.image-generation-dots {
+  isolation: isolate;
+  background: radial-gradient(ellipse at 38% 44%, #122239, transparent 70%);
+  mask-image: radial-gradient(ellipse at center, #000 45%, transparent 90%);
+}
+
+.image-generation-dots::before,
+.image-generation-dots::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background-position: center;
+  background-size: 15px 15px;
+}
+
+.image-generation-dots::before {
+  background-image: radial-gradient(circle, #315271 1px, transparent 1.65px);
+}
+
+.image-generation-dots::after {
+  background-image: radial-gradient(circle, #7bdcfa 1.2px, transparent 2px);
+  mask-image: radial-gradient(ellipse at center, #000 12%, #0008 40%, transparent 70%);
+  mask-size: 74% 105%;
+  mask-repeat: no-repeat;
+  mask-position: 35% 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .image-generation-dots::after {
+    animation: image-generation-glow 5s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes image-generation-glow {
+  from { mask-position: -12% 65%; }
+  to { mask-position: 110% 30%; }
+}
+
 @keyframes studio-pane-flash { from { opacity: 1; } to { opacity: 0; } }
 .pane-flash { animation: studio-pane-flash 1s ease-out forwards; }
+
+/* The window is behind another program, minimised or hidden: stop every animation (idleMotion.ts
+   says why - a spinner nobody can see still made the page draw at the screen's full rate). */
+html.studio-away *,
+html.studio-away *::before,
+html.studio-away *::after {
+  animation-play-state: paused !important;
+}

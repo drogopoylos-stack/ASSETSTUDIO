@@ -343,19 +343,34 @@ export function GitPanel({ path, name, onClose }: {
 
                           {remote.length > 0 && (
                             <>
-                              <div className="text-[10px] uppercase tracking-wide text-muted/70 mb-1">Only on the remote</div>
+                              <div className="text-[10px] uppercase tracking-wide text-muted/70 mb-1">On the remote (GitHub)</div>
                               <div className="rounded-lg border border-line/70 divide-y divide-line/40">
-                                {remote.map((b) => (
-                                  <div key={b.name} className="flex items-center gap-2 px-2.5 py-1.5 text-xs">
+                                {remote.map((b) => {
+                                  const lname = b.local || b.name.split("/").slice(1).join("/");
+                                  const here = (br?.local || []).find((l) => l.name === lname);
+                                  const isCur = !!here?.current;
+                                  const away = here?.worktree || "";
+                                  return (
+                                  <div key={b.name} className={cls("flex items-center gap-2 px-2.5 py-1.5 text-xs", isCur && "bg-brand/[0.06]")}>
                                     <span className="h-2 w-2 rounded-full shrink-0 border border-accent/60" />
-                                    <span className="font-mono truncate text-accent" title={b.name}>{b.name}</span>
+                                    <span className="font-mono truncate text-accent shrink-0 max-w-[14rem]" title={b.name}>{b.name}</span>
+                                    {!!b.tracked_by?.length && (
+                                      <span className="text-[10px] text-muted/60 truncate shrink min-w-0 max-w-[12rem]"
+                                        title={`Local branches that follow it: ${b.tracked_by.join(", ")}`}>← {b.tracked_by.join(", ")}</span>
+                                    )}
                                     <span className="text-[10px] text-muted truncate min-w-0 flex-1" title={b.subject}>{b.subject}</span>
                                     <span className="text-[10px] text-muted/70 shrink-0 w-24 text-right">{b.when}</span>
-                                    <button className="btn text-[10px] px-2 py-0.5 w-16 justify-center shrink-0" disabled={!!busy || !st.clean}
-                                      title={!st.clean ? "Commit your changes first" : `Make a local ${b.name.split("/").slice(1).join("/")} that follows ${b.name}, and switch to it`}
-                                      onClick={() => run("switch", () => api.gitSwitch(path, b.name))}>Check out</button>
+                                    {isCur ? <span className="text-[10px] text-brand w-16 text-right shrink-0">current</span> : (
+                                      <button className="btn text-[10px] px-2 py-0.5 w-16 justify-center shrink-0" disabled={!!busy || !st.clean || !!away}
+                                        title={away ? `${lname} is open in another worktree: ${away}`
+                                          : !st.clean ? "Commit your changes first"
+                                          : here ? `Switch to your local ${lname}`
+                                          : `Make a local ${lname} that follows ${b.name}, and switch to it`}
+                                        onClick={() => run("switch", () => api.gitSwitch(path, b.name))}>Check out</button>
+                                    )}
                                   </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             </>
                           )}

@@ -19,6 +19,8 @@ export interface Pane {
   rowSpan: number;
   /** what this pane is showing — a file path, an agent id, whatever the kind needs */
   ref?: string;
+  ownerFeed?: string; // Subagent timeline stays attached to its original conversation.
+  agent?: string; // Explicit per-pane chat provider, independent of the folder default.
 }
 
 export interface Layout {
@@ -137,6 +139,8 @@ function fill(cols: number[], rows: number[], spec: Omit<Pane, "id" | "kind" | "
       id: keep?.id || pid(),
       kind: keep?.kind || (i === 0 ? "chat" : "editor"),
       ref: keep?.ref,
+      agent: keep?.agent,
+      ownerFeed: keep?.ownerFeed,
       ...s,
     } as Pane;
   });
@@ -161,7 +165,7 @@ export const PRESETS: Preset[] = [
       [one, { col: 0, row: 1, colSpan: 1, rowSpan: 1 }], e),
   },
   {
-    id: "mainSide", label: "Main + 2", hint: "one big, two stacked beside it", glyph: [[1, 1], [0, 1]],
+    id: "mainSide", label: "Main + 2", hint: "full-height left pane, two stacked on the right", glyph: [[1, 1], [0, 1]],
     build: (e) => fill([0.6, 0.4], [0.5, 0.5], [
       { col: 0, row: 0, colSpan: 1, rowSpan: 2 },
       { col: 1, row: 0, colSpan: 1, rowSpan: 1 },
@@ -232,4 +236,15 @@ export function valid(l: unknown): l is Layout {
     && p.col >= 0 && p.row >= 0 && p.colSpan >= 1 && p.rowSpan >= 1
     && p.col + p.colSpan <= x.cols.length
     && p.row + p.rowSpan <= x.rows.length);
+}
+
+// Keep occupied panes when opening a group. Larger groups extend the three-column grid.
+export function fitAgentPanes(layout: Layout, extra: number): Layout {
+  if (extra <= 0) return layout;
+  const count = layout.panes.length + extra;
+  if (count <= 6) return preset(count===2 ? "twoCols" : count===3 ? "mainSide" : count===4 ? "quad" : "six").build(layout.panes);
+  const rows = Math.ceil(count / 3);
+  return fill(even(3), even(rows), Array.from({length:rows*3}, (_,i)=>({
+    col:i%3,row:Math.floor(i/3),colSpan:1,rowSpan:1
+  })),layout.panes);
 }

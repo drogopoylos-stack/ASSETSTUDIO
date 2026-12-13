@@ -1,3 +1,4 @@
+import type { TeamReply } from "../types";
 import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, Bot, Brain, Check, ChevronDown, ChevronRight, ChevronUp, Clock, Copy, CornerDownRight, FileText, MessageSquarePlus, Network as NetworkIcon, FolderOpen, Globe, HelpCircle, Image as ImageIcon, ListChecks, Loader2, Pencil, Play, RotateCcw, Search, Terminal, Wrench, X } from "lucide-react";
@@ -5,6 +6,7 @@ import { api } from "../api/client";
 import { useStore } from "../store/useStore";
 import { SubAgentCard } from "./SubAgentCard";
 import { resultView } from "./feedDetail";
+import { markSeen } from "./attention";
 import Prism from "prismjs";
 import "prismjs/components/prism-typescript";
 import "prismjs/components/prism-jsx";
@@ -14,6 +16,7 @@ import "prismjs/components/prism-bash";
 import "prismjs/components/prism-json";
 import "prismjs/components/prism-yaml";
 import type { FeedDiffLine, FeedEvent, FeedTodo } from "../types";
+import { ABS_FILE_RE, FILE_EXTS, FOLDER_ONE, HOME_DIR, NAME_ONE, pathsSeen } from "./feedLinks";
 
 // prismjs was already a dependency but never wired up — fenced code blocks rendered as plain
 // monospace. Aliases map the fence tag people actually type onto Prism's grammar names.
@@ -77,6 +80,8 @@ function _answerLanded(eventText: string, live: string): boolean {
 const lastFeed = new Map<string, FeedEvent[]>();
 const LAST_FEED_KEEP = 6;          // a handful of conversations; each is a reference, not a copy
 
+type LiveImage = { id: string; startedAt: number; expected?: number; handoff?: boolean };
+
 // Live Claude Code conversation timeline (thinking, messages, edits w/ diffs,
 // commands, todos, results, questions). Shared by Mission Control + Workspace.
 export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, className, session = "", fresh = false, font: fontProp, cliLook, onOpenAgent, notesProjectId = "", folderId = "" }: {
@@ -99,6 +104,7 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
    *  edit-and-resend must send exactly those. Left out, `id` is the folder. */
   folderId?: string;
 }) {
+  const [reportedPlan, setReportedPlan] = useState<FeedTodo[]>();
   const [events, setEvents] = useState<FeedEvent[]>([]);
   const [working, setWorking] = useState(false);
   const [agents, setAgents] = useState(0);
@@ -106,9 +112,10 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
   // which only lands when a message COMPLETES) — so you watch it being written, token by token.
   const [liveText, setLiveText] = useState("");
   const [liveWorking, setLiveWorking] = useState(false);
+  const [liveImages, setLiveImages] = useState<LiveImage[]>([]);
   const [agent, setAgent] = useState("");
   const [agentOut, setAgentOut] = useState("");
-  const [companions, setCompanions] = useState<Record<string, { text: string; ts: number; running: boolean }>>({});
+  const [companions, setCompanions] = useState<Record<string, TeamReply>>({});
   // The live window. It only ever grew: "load earlier" adds 500, the prompt-history jump sets
   // 2000, "full history" sets 8000 — and nothing ever brought it back down, not even switching to
   // another conversation. Measured against this 100 MB transcript: 150 costs 82 KB and 0.04s,
@@ -144,6 +151,12 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
   // BOTTOM rather than the top, because that is the edge new content arrives at — and it is the
   // same measure "load earlier" already used, so prepending a page of history holds too.
   const anchor = useRef<number | null>(null);
+  // THE MESSAGE YOU ARE READING, and where it sits on the screen. A distance from the bottom moved
+  // your line whenever something arrived below it, and a picture that loaded late anywhere moved it
+  // too. Holding one row where it was is right for both: content above or below can change size
+  // and the line under your eyes stays. The distance above is kept as the fallback for a row that
+  // has left the window.
+  const rowAnchor = useRef<{ key: string; top: number } | null>(null);
   const rowEls = useRef<Record<string, HTMLDivElement | null>>({});
   const [hlKey, setHlKey] = useState<string | null>(null);
   const handledJump = useRef<number>(-1);
@@ -179,12 +192,36 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
   const ccPush = useStore((s) => s.ccLive[id]);
   const wsAt = useRef(0);                         // when the last WS push for this project landed
   const prevHadText = useRef(false);              // detect a mid-turn message completing (text resets)
+  const prevImages = useRef<string[]>([]);
 
   // Apply a live-state snapshot (same shape from WS push or HTTP poll) to the overlay.
   // GOLDEN RULE: never blank the streamed answer to "" while a turn is live. The overlay stays
   // visible (sticky) until its persisted twin renders and _answerLanded() hides it in the SAME
   // frame — otherwise the answer vanishes for a beat and then pops back in whole (the "lag").
   function applyLive(s: any) {
+    // Codex reports its own images; for a Claude chat they are the ones it asked GPT to draw.
+    if (!session && !fresh) {
+      const received = performance.now();
+      const images: LiveImage[] = Array.isArray(s.image_generations)
+        ? s.image_generations.map((image: { id: string; elapsed: number; estimated_seconds?: number }) => ({
+          id: image.id, startedAt: received - image.elapsed * 1000, expected: image.estimated_seconds,
+        }))
+        : s.working && s.activity === "Generating an image"
+          ? [{ id: "image", startedAt: received }] : [];
+      if (prevImages.current.some((key) => !images.some((image) => image.id === key)))
+        loadRef.current();
+      if (images.length || prevImages.current.length) {
+        setLiveImages((previous) => [
+          ...images.map((image) => {
+            const prior = previous.find((item) => item.id === image.id);
+            return prior ? { ...image, startedAt: prior.startedAt, expected: prior.expected ?? image.expected } : image;
+          }),
+          ...previous.filter((item) => !images.some((image) => image.id === item.id))
+            .map((item) => ({ ...item, handoff: true })),
+        ]);
+      }
+      prevImages.current = images.map((image) => image.id);
+    }
     if (s.working) {
       if (handoffTimer.current) { window.clearTimeout(handoffTimer.current); handoffTimer.current = null; }
       if (s.text) {
@@ -223,6 +260,12 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
   }
   const applyLiveRef = useRef(applyLive);
   applyLiveRef.current = applyLive;
+  const handoffPending = liveImages.some((image) => image.handoff);
+  useEffect(() => {
+    if (!handoffPending) return;
+    const timer = window.setTimeout(() => setLiveImages((images) => images.filter((image) => !image.handoff)), 2500);
+    return () => window.clearTimeout(timer);
+  }, [handoffPending]);
 
   // WS push → apply instantly (the moment Claude types, not a poll-interval later)
   useEffect(() => {
@@ -282,8 +325,10 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
   useEffect(() => {
     // Seeded from THIS conversation's own last answer when there is one (see `lastFeed` above),
     // empty otherwise. Either way the previous project's messages are gone in the same frame.
+    setReportedPlan(undefined);
     setEvents(lastFeed.get(`${id}|${session}`) || []);
     setWorking(false); setAgents(0); setAgentOut(""); setCompanions({}); setLiveText("");
+    setLiveImages([]); prevImages.current = [];
   }, [id, session]);
 
   // THE WINDOW IS RESET WHEN THE CONVERSATION CHANGES — AND ONLY THEN.
@@ -365,6 +410,7 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
         if (key !== convKey.current || rewinding.current) return;
         const lines = r.lines || [];
         setEvents(lines);
+        setReportedPlan((r as { plan?: FeedTodo[] }).plan);
         if (lines.length) {         // remembered so that coming back to this chat paints at once
           lastFeed.delete(key);
           lastFeed.set(key, lines);
@@ -378,7 +424,8 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
         // non-claude agents (Codex/Gemini/…) stream raw stdout — show it inline,
         // correctly attributed to whichever agent actually last ran in this project.
         setAgentOut((r.agent_log || "").trim());
-        setCompanions(r.companions || {});
+        const peers = r.companions || {};
+        setCompanions(prev => JSON.stringify(prev) === JSON.stringify(peers) ? prev : peers);
         setFeedErr("");
         setLoaded(true);
       }).catch((e: any) => {
@@ -433,7 +480,7 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
   }, [id, active, fast, limit, session, fresh]);
 
   // The cadence reads these; they must never be effect dependencies (see above).
-  workingRef.current = working;
+  workingRef.current = working || Object.values(companions).some(c => c.running);
   liveWorkingRef.current = liveWorking;
 
   // Every run of finished look/run tool calls folds into ONE dim line, the way the console does
@@ -442,7 +489,6 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
   // prints and the reason it stays readable through a long turn.
   const cliRows = useMemo<{ e?: FeedEvent; run?: FeedEvent[]; i: number }[]>(() => {
     const out: { e?: FeedEvent; run?: FeedEvent[]; i: number }[] = [];
-    if (!cli) return events.map((e, i) => ({ e, i }));
     let run: FeedEvent[] = [];
     let at = 0;
     const flush = () => {
@@ -450,14 +496,36 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
       out.push({ run, i: at });
       run = [];
     };
-    events.forEach((e, i) => {
-      if (isFoldableTool(e)) { if (!run.length) at = i; run.push(e); return; }
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i];
+      if (cli && !e.imagePath && isFoldableTool(e)) { if (!run.length) at = i; run.push(e); continue; }
       flush();
       out.push({ e, i });
-    });
+      const next = events[i + 1];
+      if (e.tool === "ImageGen" && e.ok !== false && next?.kind === "text"
+        && next.at === e.at && next.text && /\.(?:png|jpe?g|webp|gif|avif)$/i.test(next.text)) {
+        out[out.length - 1].e = { ...e, imagePath: next.text };
+        i++;
+      }
+    }
     flush();
     return out;
   }, [events, cli]);
+
+  // Keep each peer with its turn, including after a reload or a second co-run.
+  const replies = useMemo(() => {
+    const groups = new Map<number, React.ReactNode[]>();
+    for (const [key, peer] of Object.entries(companions)) {
+      const first = events[0]?.at;
+      if (first && peer.ts < first - 2 && !peer.running) continue;
+      const next = cliRows.find(r => r.e?.kind === "user" && (r.e.at || 0) > peer.ts + .25);
+      const slot = next?.i ?? -1;
+      const items = groups.get(slot) || [];
+      items.push(<PeerReply key={key} peer={peer} fallback={key} onOpen={onOpenAgent} />);
+      groups.set(slot, items);
+    }
+    return groups;
+  }, [cliRows, companions, events, onOpenAgent]);
 
   // Live stream poll: the visible answer being written THIS instant + whether a turn is live.
   // Reads the in-memory session (not the transcript) so the text appears as Claude types it,
@@ -501,9 +569,37 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
   useEffect(() => {
     stick.current = true;
     anchor.current = null;
+    rowAnchor.current = null;
     restore.current = null;
     setGotAll(false);
   }, [id, session, fresh]);
+
+  // The first row whose bottom is below the top edge: the one you are reading.
+  const takeRowAnchor = () => {
+    const el = ref.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    for (const r of Array.from(el.querySelectorAll<HTMLElement>("[data-anchor]"))) {
+      const b = r.getBoundingClientRect();
+      if (b.bottom > top + 1) { rowAnchor.current = { key: r.dataset.anchor || "", top: b.top - top }; return; }
+    }
+    rowAnchor.current = null;
+  };
+  // Put that row back where it was. False when it is no longer on the page.
+  const holdRowAnchor = (): boolean => {
+    const el = ref.current, a = rowAnchor.current;
+    if (!el || !a) return false;
+    const row = el.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(a.key)}"]`);
+    if (!row) return false;
+    const delta = (row.getBoundingClientRect().top - el.getBoundingClientRect().top) - a.top;
+    if (Math.abs(delta) >= 0.5) {
+      const ours = programmatic.current;
+      programmatic.current = true;
+      el.scrollTop += delta;
+      if (!ours) window.setTimeout(() => { programmatic.current = false; }, 0);
+    }
+    return true;
+  };
 
   // WHERE THE VIEW GOES WHEN THE CONTENT CHANGES. Three cases, in order.
   //
@@ -513,6 +609,8 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // Reading back: hold the row you are on. Only when it has gone does the distance take over.
+    if (!stick.current && restore.current == null && holdRowAnchor()) return;
     const want = nextScrollTop({
       scrollHeight: el.scrollHeight,
       restore: restore.current,
@@ -528,13 +626,72 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
     if (stick.current) {
       // Following the bottom needs three goes: now, after layout, and after late content — an
       // image or a code block that measures itself only once it has painted.
-      const pin = () => { if (ref.current) ref.current.scrollTop = ref.current.scrollHeight; };
+      // Asked again when it runs: you may have scrolled up in the 120 ms since. Without this check
+      // a pin planned by the last update pulled you back down, once a second while an agent worked.
+      const pin = () => { if (ref.current && stick.current) ref.current.scrollTop = ref.current.scrollHeight; };
       requestAnimationFrame(pin);
       window.setTimeout(() => { pin(); programmatic.current = false; }, 120);
     } else {
       window.setTimeout(() => { programmatic.current = false; }, 0);
     }
-  }, [events, agentOut, working, inflight, liveText]);
+  }, [events, companions, agentOut, working, inflight, liveText, liveImages.length]);
+
+  // THE CHAT BOX BELOW GREW. A second line makes the box taller and this scroller shorter, and the
+  // effect above never hears of it — no content changed — so the last lines slid under the box until
+  // the next poll pinned them back: the chat jumped while you typed. Following the bottom has to
+  // follow a change of SIZE too. A ResizeObserver runs after layout and before paint, so the
+  // correction is never seen. Reading back (not stuck), the view is left alone, as it always was.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let h = el.clientHeight;
+    const ro = new ResizeObserver(() => {
+      if (el.clientHeight === h) return;
+      h = el.clientHeight;
+      if (!stick.current) return;
+      const ours = programmatic.current;     // a pin of the effect above may already own the flag
+      programmatic.current = true;
+      el.scrollTop = el.scrollHeight;
+      if (!ours) window.setTimeout(() => { programmatic.current = false; }, 0);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [id]);
+
+  // CONTENT THAT CHANGES SIZE BY ITSELF: a picture that loads, a block that measures itself after
+  // it painted. No state changed, so the effect above never runs, and the view slid. At the bottom
+  // it follows; reading back, the row you are on stays where it is.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (stick.current) {
+        const ours = programmatic.current;
+        programmatic.current = true;
+        el.scrollTop = el.scrollHeight;
+        if (!ours) window.setTimeout(() => { programmatic.current = false; }, 0);
+      } else {
+        holdRowAnchor();
+      }
+    });
+    const watch = () => { ro.disconnect(); Array.from(el.children).forEach((c) => ro.observe(c)); };
+    watch();
+    const mo = new MutationObserver(watch);
+    mo.observe(el, { childList: true });
+    return () => { ro.disconnect(); mo.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  // You have read this conversation: a question in it is no longer news for the "needs you" pill.
+  // Stamped whenever the feed changes while the window is visible, and again when the window comes
+  // back — a question that arrived while you were away is seen only once you return.
+  useEffect(() => {
+    if (!rootPath) return;
+    const stamp = () => { if (!document.hidden) markSeen(rootPath); };
+    stamp();
+    document.addEventListener("visibilitychange", stamp);
+    return () => document.removeEventListener("visibilitychange", stamp);
+  }, [rootPath, events]);
 
   function loadEarlier() {
     const el = ref.current;
@@ -569,12 +726,15 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
   const showLive = !!liveText && !_answerLanded(lastAnswer, liveText);
   // stable object — a fresh literal each render would re-render every FileLink in the feed
   const feedCtx = useMemo(() => ({ id, path: rootPath, notes: notesProjectId }), [id, rootPath, notesProjectId]);
+  const feedPaths = useMemo(() => pathsSeen(events), [events]);
 
   if (!id)
     return <div className="flex-1 flex items-center justify-center text-muted/60 text-sm">No Claude Code session for this folder yet.</div>;
 
   return (
     <FeedProject.Provider value={feedCtx}>
+    <FeedPaths.Provider value={feedPaths}>
+    {!fresh && <ChatPlan key={id + "|" + session} events={events} plan={reportedPlan} />}
     <div
       ref={ref}
       // Wheel fires ONLY for real user input (never our auto-scroll), so an upward wheel
@@ -589,6 +749,7 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
           // has somewhere to hold. Waiting for the scroll event loses the first arrival.
           const el = ref.current;
           if (el) anchor.current = el.scrollHeight - el.scrollTop;
+          takeRowAnchor();
         }
       }}
       onScroll={(e) => {
@@ -601,11 +762,12 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
           // to hold. Keyboard and scrollbar scrolling fire no wheel event, so this is the only
           // hook that sees them.
           anchor.current = el.scrollHeight - el.scrollTop;
+          takeRowAnchor();
           return;
         }
         // re-engage auto-follow only once you've settled at the bottom (not mid up-scroll),
         // so a small wheel-up near the bottom doesn't immediately snap you back down
-        if (Date.now() - lastUp.current > 500) { stick.current = true; anchor.current = null; }
+        if (Date.now() - lastUp.current > 500) { stick.current = true; anchor.current = null; rowAnchor.current = null; }
       }}
       // translateZ(0) keeps the scroller on one stable GPU layer so text AA doesn't
       // flip subpixel↔grayscale mid-scroll (the "letters get darker" flicker on a
@@ -653,13 +815,14 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
         <div className="relative">
           {!cli && <div className="absolute left-[4px] top-1 bottom-1 w-px bg-line/70" />}
           {cliRows.map(({ e, run, i }) => {
-            if (run) return <div key={i}><CliToolRun run={run} /></div>;
+            if (run) return <div key={i} data-anchor={rowName(run[0], "run")}><CliToolRun run={run} /></div>;
             const ev = e as FeedEvent;
             const k = ev.kind === "user" ? `u:${(ev.text || "").slice(0, 120)}`
               : ev.kind === "text" ? `a:${(ev.text || "").slice(0, 120)}` : "";
             return (
-              <div key={i} ref={k ? (el) => { rowEls.current[k] = el; } : undefined}
+              <div key={i} data-anchor={rowName(ev, String(i))} ref={k ? (el) => { rowEls.current[k] = el; } : undefined}
                 className={cls(k && hlKey === k && "rounded-md ring-2 ring-brand/70 bg-brand/5 transition-all")}>
+                {replies.get(i)}
                 {cli ? <CliRow e={ev} onAnswer={onAnswer} onRewind={rewindFrom} onOpenAgent={onOpenAgent} />
                      : <EventRow e={ev} onAnswer={onAnswer} onRewind={rewindFrom} onOpenAgent={onOpenAgent} />}
               </div>
@@ -688,15 +851,14 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
           <pre className="px-2.5 py-2 max-h-[60vh] overflow-auto whitespace-pre-wrap break-words text-text/85 font-mono text-[0.92em] leading-relaxed">{agentOut}</pre>
         </div>
       )}
-      {/* co-agents (dual-agent mode): each one's review of Claude's turn, in the same chat */}
-      {Object.entries(companions).map(([cid, c]) => (c && c.text ? (
-        <div key={cid} className="mt-2 rounded-md border border-accent/40 bg-accent/5">
-          <div className="px-2 py-1 text-[0.82em] text-accent font-semibold uppercase tracking-wide flex items-center gap-1">
-            <Bot size={12} /> {cid} · co-agent {c.running && <Loader2 size={11} className="animate-spin" />}
-          </div>
-          <pre className="px-2 pb-2 overflow-x-auto whitespace-pre-wrap break-words text-text/85 font-mono">{c.text}</pre>
+      {replies.get(-1)}
+      {!session && !fresh && liveImages.filter((image) => !image.handoff || !events.some((event) =>
+        event.tool === "ImageGen" && event.at != null && event.at * 1000 >= performance.timeOrigin + image.startedAt - 100
+      )).map((image) => (
+        <div key={image.id} className={cls("my-2", !cli && "pl-5")}>
+          <ImageGenerationCard live={image} />
         </div>
-      ) : null))}
+      ))}
       {/* the answer being written THIS moment — streamed live, before it lands in the transcript.
           (Thinking stays hidden: the CLI redacts it; you still see its live token count below.) */}
       {showLive && (cli ? (
@@ -728,6 +890,7 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
         </div>
       )}
     </div>
+    </FeedPaths.Provider>
     </FeedProject.Provider>
   );
 }
@@ -804,7 +967,6 @@ function FeedDiff({ e }: { e: FeedEvent }) {
 
 // path-looking tokens with a known file extension (".studio-uploads/x.png", "src/App.tsx",
 // "C:\proj\file.md", bare "package.json") become clickable → open in the Workspace editor
-const FILE_EXTS = "png|jpe?g|gif|webp|svg|ico|bmp|glb|gltf|fbx|obj|stl|blend|mp4|webm|mp3|wav|ogg|md|json|jsonl|tsx|ts|jsx|js|mjs|cjs|py|css|scss|html?|txt|ya?ml|toml|ps1|bat|sh|csv|sql|gd|cs|cpp|hpp|glsl|vue|svelte|zip";
 
 // A folder name with a space is normal on Windows ("brainrot 3d game research crazygames"), but a
 // space cannot simply be added to the segment class: scanning prose, it would swallow the words
@@ -823,18 +985,227 @@ const FILE_ONE = new RegExp(`^(?:${PATH_ANCHORED}|${PATH_PLAIN})$`);
 
 // extensions "Run" knows how to launch (keep in sync with RUNNABLE_EXTS in workspace.py). HTML is
 // served on a local http server + opened (so ES-module imports work); scripts run in a console.
+const OS_OPEN = new Set(["mp4", "webm", "mov", "mkv", "avi", "mp3", "wav", "ogg", "flac", "m4a", "zip", "7z",
+  "rar", "pdf", "blend", "fbx", "psd", "exe", "msi", "docx", "xlsx", "pptx"]);
 const RUNNABLE = new Set(["bat", "cmd", "ps1", "py", "pyw", "exe", "msi", "com", "lnk", "html", "htm", "sh"]);
 const runLabel = (ext: string) =>
   ext === "html" || ext === "htm" ? "Run (serve & open in browser)"
     : ext === "ps1" || ext === "py" || ext === "pyw" || ext === "sh" ? "Run in a console"
       : "Run";
 
-function FileLink({ path }: { path: string }) {
+// THE FOLDERS A MESSAGE NAMES. An answer often names a folder once ("Pictures are in `C:\out\`:")
+// and then lists bare names under it. Resolved against the project, those names found nothing, so
+// the link did nothing and the thumbnail hid itself. Carried as one string, so an answer that is
+// still streaming does not re-render its finished head on every chunk.
+const MessageDirs = createContext<string>("");
+// The answer for each "folders + name" asked, so a message that scrolls back into view asks nothing.
+const namedSeen = new Map<string, string>();
+
+// THE FILES THIS CHAT HAS ALREADY TOUCHED. An agent writes `vlad-boots.png` in its answer after
+// a tool call wrote C:\tmp\shots\vlad-boots.png, or names `hh167.glb` that a command exported to
+// C:/tmp/forge/q. The answer alone does not say where; the feed does: every Write, Read, Edit and
+// shell command above it is in `events`. Every absolute path in those is kept, newest first, and a
+// bare name in an answer is looked for among them before anything else is searched.
+const FeedPaths = createContext<{ files: string[]; dirs: string[] }>({ files: [], dirs: [] });
+// A name that was not found is asked again at most this often. Every new tool call changes the
+// folders above; without a pause every dead link in a long chat was asked again on each one.
+const namedMiss = new Map<string, number>();
+// At most three of these questions at a time: a chat of 150 rows must never send them all at once.
+let namedBusy = 0;
+const namedWait: (() => void)[] = [];
+async function askNamed<T>(fn: () => Promise<T>): Promise<T> {
+  if (namedBusy >= 3) await new Promise<void>((r) => namedWait.push(r));
+  namedBusy++;
+  try { return await fn(); } finally { namedBusy--; namedWait.shift()?.(); }
+}
+
+const ABS_DIR = /^(?:[A-Za-z]:[\\/]|\\\\)/;
+export function dirsIn(text: string): string {
+  const out: string[] = [];
+  const add = (d: string) => {
+    const v = d.replace(/[\\/]+$/, "");
+    if (v.length > 3 && !out.some((x) => x.toLowerCase() === v.toLowerCase())) out.push(v);
+  };
+  const parent = (p: string) => p.replace(/[\\/][^\\/]*$/, "");
+  // Inside backticks a path is exact, spaces and all.
+  for (const m of (text || "").matchAll(/`([^`\n]+)`/g)) {
+    const t = m[1].trim();
+    // `Downloads/KAPOW-3d`: a folder in the user's own folder, as an agent often writes it.
+    if (!ABS_DIR.test(t) && !HOME_DIR.test(t)) continue;
+    if (/[\\/]$/.test(t)) add(t);
+    else if (FILE_ONE.test(t)) add(parent(t));
+    else if (!/\.[A-Za-z0-9]{1,5}$/.test(t)) add(t);
+  }
+  // In prose only what cannot swallow the words around it: a folder ending in a slash, or a file.
+  for (const m of (text || "").matchAll(/[A-Za-z]:[\\/](?:[\w.\-()&]+[\\/])+/g)) add(m[0]);
+  for (const m of (text || "").matchAll(FILE_RE)) if (ABS_DIR.test(m[0])) add(parent(m[0]));
+  return out.slice(0, 8).join("\n");
+}
+
+const samePath = (a: string, b: string) =>
+  a.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() === b.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+
+/** Where a name written in a message really is: in a folder the message named, when the file is
+ *  there. `null` while that is being asked, so no thumbnail of a same-named file elsewhere flashes up. */
+function useNamedPath(path: string): string | null {
+  const dirs = useContext(MessageDirs);
+  const feed = useContext(FeedPaths);
+  const relative = !/^([A-Za-z]:[\\/]|[\\/])/.test(path);
+  // Every place this name can be, best first: under a folder the message names; a file above in
+  // this chat whose path ENDS with what was written (`vlad-boots.png`, `shots/vlad-boots.png`);
+  // under a folder the chat's tool calls worked in.
+  const cands = useMemo(() => {
+    if (!relative) return "";
+    const join = (d: string) => {
+      const sep = d.includes("/") && !d.includes("\\") ? "/" : "\\";
+      return d + sep + path.replace(/[\\/]/g, sep);
+    };
+    const tail = "/" + path.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+    const out = [
+      ...(dirs ? dirs.split("\n").map(join) : []),
+      ...feed.files.filter((k) => k.replace(/\\/g, "/").toLowerCase().endsWith(tail)).slice(0, 4),
+      ...feed.dirs.slice(0, 16).map(join),
+    ];
+    return Array.from(new Set(out)).slice(0, 40).join("\n");
+  }, [feed, dirs, path, relative]);
+  // Where to look by NAME when no exact place exists: a file moved later into a subfolder.
+  const under = useMemo(() => !relative ? ""
+    : [...(dirs ? dirs.split("\n") : []), ...feed.dirs.slice(0, 4)].slice(0, 8).join("\n"), [feed, dirs, relative]);
+  const { path: workspace } = useContext(FeedProject);
+  const key = workspace + "|" + dirs + "|" + path;
+  const [found, setFound] = useState<string | null>(relative && cands ? (namedSeen.get(key) ?? null) : path);
+  useEffect(() => {
+    if (!relative || !cands) { setFound(path); return; }
+    const known = namedSeen.get(key);
+    if (known !== undefined) { setFound(known); return; }
+    const missed = namedMiss.get(key);
+    if (missed && Date.now() - missed < 30000) { setFound(path); return; }
+    let live = true;
+    // NOT back to null. While an answer streams, every new folder it names changes `dirs`, and
+    // hiding each picture until the lookup came back made the message shrink and grow again on
+    // every chunk: the chat jumped up and down. The old answer stays until a new one is known.
+    (async () => {
+      try {
+        // ONE exact check of every place at once: a stat each, never a search. The ordinary
+        // resolver searched every project by name after a miss, up to 3.6 s each, and a long chat
+        // filled the backend's threads with them until its health check timed out.
+        const r = await askNamed(() => api.wsFirst(cands.split("\n"), under ? under.split("\n") : [], path));
+        if (r && r.path) { namedSeen.set(key, r.path); namedMiss.delete(key); if (live) setFound(r.path); return; }
+      } catch { /* none of them is there */ }
+      namedMiss.set(key, Date.now());
+      if (live) setFound(path);
+    })();
+    return () => { live = false; };
+  }, [path, key, cands, under, relative]);
+  return found;
+}
+
+// A whole folder path in backticks: `C:\out\renders`, `Downloads/KAPOW-3d`, `D:\x\y\`.
+// A short relative name in backticks that MAY be a folder or file under a folder the message names.
+
+/** `1-shots` in an answer that said "Folder: `C:\...\KAPOW-trailer-parts`": a link to that
+ *  folder's `1-shots`, but only once it is known to exist there. Anything else stays code. */
+function MaybeLink({ name }: { name: string }) {
+  const dirs = useContext(MessageDirs);
+  const { path: projectPath } = useContext(FeedProject);
+  const feed = useContext(FeedPaths);
+  // A name WITH a slash (`crazygames-upload/egg-heist-...`) is a path inside the project: try the
+  // project folder and the folders the chat's tool calls worked in too. It was a link only when
+  // the same message named a full folder, so a plain "upload this folder" answer had no link.
+  // A bare word still needs a folder named in the message: a long chat is full of code words, and
+  // each would otherwise cost a disk check.
+  const nested = /[\\/]./.test(name);
+  const bases = useMemo(() => {
+    const out = dirs ? dirs.split("\n") : [];
+    if (nested) {
+      if (projectPath) out.push(projectPath);
+      out.push(...feed.dirs.slice(0, 8));
+    }
+    return Array.from(new Set(out.filter(Boolean))).join("\n");
+  }, [dirs, nested, projectPath, feed]);
+  const key = bases + "|" + name;
+  const [found, setFound] = useState<string>(() => {
+    const k = namedSeen.get(key);
+    return k && k !== name ? k : "";
+  });
+  useEffect(() => {
+    if (!bases) { setFound(""); return; }
+    const known = namedSeen.get(key);
+    if (known !== undefined) { setFound(known !== name ? known : ""); return; }
+    let live = true;
+    const cands = bases.split("\n").map((d) => {
+      const sep = d.includes("/") && !d.includes("\\") ? "/" : "\\";
+      return d + sep + name.replace(/[\\/]+$/, "").replace(/[\\/]/g, sep);
+    });
+    askNamed(() => api.wsFirst(cands))
+      .then((r) => { namedSeen.set(key, r.path); if (live) setFound(r.path); })
+      .catch(() => { namedSeen.set(key, name); if (live) setFound(""); });
+    return () => { live = false; };
+  }, [bases, key, name]);
+  return found
+    ? <code className="px-1 py-0.5 rounded bg-panel2 font-mono text-[0.92em]"><FileLink path={found} label={name} /></code>
+    : <code className="px-1 py-0.5 rounded bg-panel2 text-accent font-mono text-[0.92em]">{name}</code>;
+}
+
+/** Open a file in its program, or show it selected in Explorer, as fast as the PC allows: through
+ *  the desktop app's own shell call when the path is known (no HTTP, no wait behind a busy
+ *  backend), else through the backend, which can still find a bare name inside the project. */
+async function openOnPc(p: { path: string; root: string }, reveal: boolean): Promise<void> {
+  const bridge = (window as any).studioBridge;
+  const abs = /^([A-Za-z]:[\\/]|\\\\)/.test(p.path);
+  if (abs && bridge?.openPath) {
+    try {
+      const r = await bridge.openPath(p.path.replace(/\//g, "\\"), reveal);
+      if (r && r.ok) return;
+    } catch { /* fall through to the backend */ }
+  }
+  if (reveal) await api.wsReveal(p.path, p.root);
+  else await api.wsOpen(p.path, p.root);
+}
+
+/** A picture at full size inside the Studio: it opens at once, where the Windows viewer can take
+ *  seconds to start. Click the picture for 1:1, Esc or a click outside to close. */
+function ImageView({ src, name, onClose, onOpen, onReveal }: {
+  src: string; name: string; onClose: () => void; onOpen: () => void; onReveal: () => void;
+}) {
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return createPortal(
+    <div className="fixed inset-0 z-[1300] bg-black/85 flex flex-col" onClick={onClose}>
+      <div className="flex items-center gap-2 px-4 py-2 text-xs text-white/80" onClick={(e) => e.stopPropagation()}>
+        <span className="font-mono truncate flex-1" title={name}>{name}</span>
+        <button className="px-2 py-1 rounded bg-white/10 hover:bg-white/20" onClick={onOpen}>Open in Windows</button>
+        <button className="px-2 py-1 rounded bg-white/10 hover:bg-white/20" onClick={onReveal}>Show in folder</button>
+        <button className="px-2 py-1 rounded bg-white/10 hover:bg-white/20" onClick={onClose}>Close (Esc)</button>
+      </div>
+      <div className={full ? "flex-1 overflow-auto" : "flex-1 flex items-center justify-center p-4 min-h-0"}>
+        <img src={src} alt={name} onClick={(e) => { e.stopPropagation(); setFull((v) => !v); }}
+          className={full ? "max-w-none cursor-zoom-out" : "max-w-full max-h-full object-contain cursor-zoom-in"} />
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function FileLink({ path: written, label, framedImage }: { path: string; label?: string; framedImage?: boolean }) {
   const { id: pid, path: projectPath } = useContext(FeedProject);
+  const named = useNamedPath(written);
+  const path = named || written;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const ext = (path.split(/[\\/]/).pop() || "").split(".").pop()?.toLowerCase() || "";
+  const [viewing, setViewing] = useState(false);
+  const last = path.split(/[\\/]/).pop() || "";
+  // A FOLDER has no extension: `1-shots`, `C:\out\renders`. Clicked, it opens in Explorer.
+  const isFolder = !/\.[A-Za-z0-9]{1,6}$/.test(last);
+  const ext = isFolder ? "" : (last.split(".").pop() || "").toLowerCase();
   const runnable = RUNNABLE.has(ext);
   const isImage = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif", "tiff", "tif"].includes(ext);
+  // A video, a sound, an archive, a .blend: nothing the code editor can show. Clicked, it opens in
+  // its own program, the way a double-click in Explorer does.
+  const osOpen = isFolder || isImage || OS_OPEN.has(ext);
 
   // relative paths (".studio-uploads/x.png") → absolute, resolved against this feed's project root
   // The path AS WRITTEN, plus the project it was written in. Joining it onto the root here was
@@ -851,16 +1222,17 @@ function FileLink({ path }: { path: string }) {
   const openIt = () => { setMenu(null); useStore.getState().openFileInWorkspace(path, pid || undefined); };
   const openImageIt = async () => {
     setMenu(null);
-    // OS default viewer via the backend — works for images ANYWHERE, incl. renders/outputs that
-    // live outside the project (the in-editor path is browse-root-bound and rejects those).
-    try { const t = target(); await api.wsOpen(t.path, t.root); }
+    // Its own program (the Windows viewer, a video player, Explorer for a folder) - works for
+    // files ANYWHERE, incl. renders that live outside the project.
+    try { await openOnPc(target(), false); }
     catch (e: any) { toast(`Open failed: ${e.message}`, "danger"); }
   };
   const revealIt = async () => {
     setMenu(null);
-    try { const t = target(); await api.wsReveal(t.path, t.root); }
+    try { await openOnPc(target(), true); }
     catch (e: any) { toast(`Show in folder failed: ${e.message}`, "danger"); }
   };
+  const rawSrc = `/api/workspace/raw?path=${encodeURIComponent(path)}` + (projectPath ? `&root=${encodeURIComponent(projectPath)}` : "");
   const runIt = async () => {
     setMenu(null);
     try {
@@ -878,26 +1250,38 @@ function FileLink({ path }: { path: string }) {
   return (
     <>
       <button
-        onClick={(ev) => { ev.stopPropagation(); (isImage ? openImageIt() : openIt()); }}
+        onClick={(ev) => { ev.stopPropagation(); if (isImage) setViewing(true); else if (osOpen) openImageIt(); else openIt(); }}
         onContextMenu={(ev) => { ev.preventDefault(); ev.stopPropagation(); setMenu({ x: ev.clientX, y: ev.clientY }); }}
-        title={isImage
-          ? `${path} · left-click: open image · right-click: show in folder / copy`
+        title={isFolder
+          ? `${path} · left-click: open the folder · right-click: copy the path`
+          : osOpen && !isImage
+          ? `${path} · left-click: open it · right-click: show in folder / copy`
+          : isImage
+          ? `${path} · left-click: view it here · right-click: open in Windows / show in folder / copy`
           : runnable
             ? `${path} · left-click: open in editor · right-click: run / show in folder / copy`
             : `Open ${path} in the editor · right-click for more (show in folder, copy path)`}
-        className="text-accent underline decoration-accent/40 hover:decoration-accent break-all font-mono text-[0.95em] align-baseline">
-        {path}
+        className={framedImage ? "absolute inset-0 w-full cursor-zoom-in"
+          : "text-accent underline decoration-accent/40 hover:decoration-accent break-all font-mono text-[0.95em] align-baseline"}>
+        {framedImage ? (
+          <img src={rawSrc} alt="Open generated image at full size"
+            className="h-full w-full object-contain" decoding="async" />
+        ) : label || written}
       </button>
+      {viewing && <ImageView src={rawSrc} name={path} onClose={() => setViewing(false)}
+        onOpen={() => { setViewing(false); openImageIt(); }} onReveal={() => { setViewing(false); revealIt(); }} />}
       {/* Inline thumbnail: seeing a generated render beats reading its filename. /raw resolves the
           same way the links do, so bare names and out-of-project outputs display too; a path that
           can't be resolved just hides itself instead of showing a broken-image icon. */}
-      {isImage && (
-        <img src={`/api/workspace/raw?path=${encodeURIComponent(path)}`
-          + (projectPath ? `&root=${encodeURIComponent(projectPath)}` : "")} alt={path} loading="lazy"
-          title="Click to open full size"
-          onClick={(ev) => { ev.stopPropagation(); openImageIt(); }}
+      {!framedImage && isImage && named !== null && (
+        // `w=640`: a small preview made by the backend. The full file (1.8 MB for one agent
+        // screenshot) is fetched only when it is opened full size.
+        <img key={path} src={`/api/workspace/raw?path=${encodeURIComponent(path)}`
+          + (projectPath ? `&root=${encodeURIComponent(projectPath)}` : "") + "&w=640"} alt={path} loading="lazy" decoding="async"
+          title="Click to view it full size"
+          onClick={(ev) => { ev.stopPropagation(); setViewing(true); }}
           onError={(ev) => { (ev.currentTarget as HTMLImageElement).style.display = "none"; }}
-          className="block mt-1 mb-0.5 max-h-44 max-w-full rounded border border-line cursor-zoom-in hover:border-accent/60" />
+          className="block mt-1 mb-0.5 max-h-[min(48vh,420px)] max-w-full rounded-xl border border-line shadow-sm cursor-zoom-in hover:border-accent/60" />
       )}
       {menu && createPortal(
         // Portal to <body> so the fixed menu escapes the feed's `translateZ(0)` container
@@ -914,8 +1298,15 @@ function FileLink({ path }: { path: string }) {
                 <Play size={13} /> {runLabel(ext)}
               </button>
             )}
-            {isImage
-              ? <button className={cls(item, "text-ok font-medium")} onClick={openImageIt}><ImageIcon size={13} /> Open image</button>
+            {isFolder
+              ? <button className={cls(item, "text-ok font-medium")} onClick={openImageIt}><FolderOpen size={13} /> Open the folder</button>
+              : isImage
+              ? <>
+                  <button className={cls(item, "text-ok font-medium")} onClick={() => { setMenu(null); setViewing(true); }}><ImageIcon size={13} /> View it here</button>
+                  <button className={item} onClick={openImageIt}><ImageIcon size={13} /> Open in Windows viewer</button>
+                </>
+              : osOpen
+              ? <button className={cls(item, "text-ok font-medium")} onClick={openImageIt}><Play size={13} /> Open it</button>
               : <button className={item} onClick={openIt}><FileText size={13} /> Open in editor</button>}
             <button className={item} onClick={revealIt}><FolderOpen size={13} /> Show in folder (Explorer)</button>
             <button className={item} onClick={async () => { const t = target(); copyIt(t.root ? await api.wsResolve(t.path, t.root).then((r) => r.path).catch(() => t.path) : t.path); }}><Copy size={13} /> Copy full path</button>
@@ -928,6 +1319,10 @@ function FileLink({ path }: { path: string }) {
   );
 }
 
+// A row's name for the scroll anchor: the same event keeps it when rows above it come or go.
+const rowName = (e: FeedEvent, extra: string) =>
+  `${e.kind}|${e.ts || ""}|${e.id || ""}|${((e.text || (e as { title?: string }).title || "") as string).slice(0, 40)}|${e.ts ? "" : extra}`;
+
 // "Node.js" / "three.js" in prose are library names, not files — don't linkify bare mentions
 const LIB_NOT_FILE = /^(node|three|pdf|vue|next|nuxt|p5|d3|chart|fabric|konva|babylon|matter|howler|tone|socket\.io|angular|react|ember|backbone)\.js$/i;
 
@@ -938,9 +1333,11 @@ function fileLinkNodes(text: string, prefix: string): React.ReactNode[] {
   FILE_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = FILE_RE.exec(text)) !== null) {
-    const tok = m[0];
-    if (!/[\\/]/.test(tok) && LIB_NOT_FILE.test(tok)) continue;   // plain library name in prose
-    if (m.index > last) nodes.push(text.slice(last, m.index));
+    // "(Node.js" or "(see a.png": the bracket belongs to the sentence, not to the path.
+    const lead = (m[0].match(/^[()&]+/) || [""])[0];
+    const tok = m[0].slice(lead.length);
+    if (!tok || (!/[\\/]/.test(tok) && LIB_NOT_FILE.test(tok))) continue;   // plain library name in prose
+    if (m.index + lead.length > last) nodes.push(text.slice(last, m.index + lead.length));
     nodes.push(<FileLink key={`${prefix}-${j++}`} path={tok} />);
     last = FILE_RE.lastIndex;
   }
@@ -964,7 +1361,7 @@ function Linkify({ text }: { text: string }) {
 }
 
 function parseInline(text: string): React.ReactNode[] {
-  const re = /(`[^`]+`)|(\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^\s)]+\))|(\*\*[^*]+?\*\*)|(https?:\/\/[^\s<>")]+)|(\*[^*\n]+?\*|_[^_\n]+?_)/g;
+  const re = /(`[^`]+`)|(\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^\s)]+\))|(\*\*[^*]+?\*\*)|(https?:\/\/[^\s<>")]+)|(\*[^*\n]+?\*|_[^_\n]+?_)|(!?\[[^\]\n]*\]\((?!https?:|data:|\/\/)(?:[^()\n]|\([^()\n]*\))+\.(?:png|jpe?g|gif|webp|bmp|avif|svg)\))/gi;
   const nodes: React.ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
@@ -978,9 +1375,16 @@ function parseInline(text: string): React.ReactNode[] {
       // jumps to the running work below — since in the Studio you can't type it like in a terminal.
       if (/^\/(workflows?|agents)\b/i.test(inner.trim()))
         nodes.push(<WatchChip key={k++} label={inner} />);
-      else if (FILE_ONE.test(inner.trim()))
-        // a backticked file path (`.studio-uploads/x.png`) opens right in the editor
+      else if (/^https?:\/\/\S+$/.test(inner.trim()))
+        // `http://localhost:5233/?rage=aura` was drawn as plain code: the address you were told to open
+        nodes.push(<code key={k++} className="px-1 py-0.5 rounded bg-panel2 font-mono text-[0.92em]"><UrlAnchor url={inner.trim()} /></code>);
+      else if (FILE_ONE.test(inner.trim()) || FOLDER_ONE.test(inner.trim()))
+        // a backticked file path (`.studio-uploads/x.png`) opens right in the editor; a backticked
+        // FOLDER (`C:\out\renders`, `Downloads/KAPOW-3d`) opens in Explorer
         nodes.push(<code key={k++} className="px-1 py-0.5 rounded bg-panel2 font-mono text-[0.92em]"><FileLink path={inner.trim()} /></code>);
+      else if (NAME_ONE.test(inner.trim()))
+        // `1-shots`: a link only if it IS there, under a folder this message names
+        nodes.push(<MaybeLink key={k++} name={inner.trim()} />);
       else
         nodes.push(<code key={k++} className="px-1 py-0.5 rounded bg-panel2 text-accent font-mono text-[0.92em]">{inner}</code>);
     }
@@ -994,6 +1398,13 @@ function parseInline(text: string): React.ReactNode[] {
     else if (m[3]) nodes.push(<strong key={k++} className="font-semibold text-text">{parseInline(tok.slice(2, -2))}</strong>);
     else if (m[4]) nodes.push(<UrlAnchor key={k++} url={tok} />);
     else if (m[5]) nodes.push(<em key={k++}>{tok.slice(1, -1)}</em>);
+    else if (m[6]) {
+      const cut = tok.indexOf("](");
+      let path = tok.slice(cut + 2, -1).replace(/^file:\/\/\/(?=[a-z]:)/i, "").replace(/^file:\/\//i, "");
+      try { path = decodeURIComponent(path); } catch { /* literal percent in a filename */ }
+      if (/^(?:\\\\|\/\/|[a-z][a-z+.-]+:)/i.test(path)) nodes.push(tok);
+      else nodes.push(<FileLink key={k++} path={path} label={tok.slice(tok.indexOf("[") + 1, cut) || undefined} />);
+    }
     last = re.lastIndex;
   }
   if (last < text.length) nodes.push(...fileLinkNodes(text.slice(last), `p${k++}`));
@@ -1032,6 +1443,13 @@ const alignOf = (s: string): MdAlign =>
   /^\s*:-+:\s*$/.test(s) ? "center" : /^\s*-+:\s*$/.test(s) ? "right" : "left";
 
 const Markdown = memo(function Markdown({ text }: { text: string }) {
+  const outer = useContext(MessageDirs);
+  const own = useMemo(() => dirsIn(text), [text]);
+  const dirs = outer || own;
+  return <MessageDirs.Provider value={dirs}><MarkdownBody text={text} /></MessageDirs.Provider>;
+});
+
+const MarkdownBody = memo(function MarkdownBody({ text }: { text: string }) {
   const src = (text || "").split("\n");
   const out: React.ReactNode[] = [];
   let i = 0, k = 0;
@@ -1195,7 +1613,7 @@ function UserEvent({ e, onRewind, cli }: { e: FeedEvent; onRewind?: (uuid: strin
   // still works — the ✎ opens the very same editor, so a rewind is a rewind in either look.
   if (cli)
     return (
-      <div className="group flex gap-[1ch] mt-3 mb-1" title={`your prompt · ${e.ts}`}>
+      <div className="group flex gap-[1ch] mt-3 mb-1" title={`your prompt · ${whenText(e)}`}>
         <span className="text-warn/80 shrink-0 select-none">&gt;</span>
         {/* Light yellow for what YOU said, terracotta for what came back. The Studio look leans on
             the same pair of rails to separate the two at a glance, and a console loses nothing by
@@ -1268,7 +1686,7 @@ function sameEvent(a: { e: FeedEvent }, b: { e: FeedEvent }) {
   const x = a.e, y = b.e;
   return x.kind === y.kind && x.ts === y.ts && x.text === y.text && x.tokens === y.tokens
     && x.ok === y.ok && x.id === y.id && x.tool === y.tool && x.title === y.title
-    && x.subtitle === y.subtitle && x.command === y.command && x.icon === y.icon
+    && x.subtitle === y.subtitle && x.command === y.command && x.icon === y.icon && x.imagePath === y.imagePath
     && x.diff === y.diff && x.todos === y.todos && x.options === y.options
     // A running subagent's card changes without any other field moving — its tokens tick up.
     && x.agent === y.agent;
@@ -1311,7 +1729,7 @@ const EventRow = memo(function EventRow({ e, onAnswer, onRewind, onOpenAgent }: 
       <div className="relative pl-5 py-1">
         <span className="absolute left-0 top-[10px] h-2.5 w-2.5 rounded-full ring-2 ring-bg"
           style={{ background: e.agent.running ? "rgb(var(--c-brand))" : "rgb(var(--c-accent))" }} />
-        <Ts ts={e.ts} />
+        <Ts ts={e.ts} at={e.at} />
         <SubAgentCard agent={e.agent} onOpen={onOpenAgent} />
       </div>
     );
@@ -1319,7 +1737,7 @@ const EventRow = memo(function EventRow({ e, onAnswer, onRewind, onOpenAgent }: 
   return (
     <div className="relative pl-5 py-[3px]">
       <span className="absolute left-0 top-[7px] h-2.5 w-2.5 rounded-full ring-2 ring-bg" style={{ background: kindColor(e) }} />
-      <Ts ts={e.ts} />
+      <Ts ts={e.ts} at={e.at} />
       <EventBody e={e} onAnswer={onAnswer} onRewind={onRewind} />
     </div>
   );
@@ -1358,6 +1776,8 @@ const CLI_STAR = "✻";     // U+273B
 /** A tool call: `⏺ Edit(src/App.tsx)`, with its diff / todos / command under a ⎿. */
 function CliTool({ e }: { e: FeedEvent }) {
   const [showCmd, setShowCmd] = useState(false);
+  if (e.imagePath && e.tool !== "ImageGen") return <FileLink path={e.imagePath} />;
+  if (e.tool === "ImageGen") return <ImageGenerationCard failed={e.ok === false} path={e.imagePath} />;
   const sub = (e.subtitle || "").trim();
   // The console puts the COMMAND in the parentheses for a shell call, which is the line you
   // actually want to read; the Studio's plain-English description follows it, dimmed.
@@ -1369,7 +1789,7 @@ function CliTool({ e }: { e: FeedEvent }) {
   const moreCmd = !!e.command && e.command.trim() !== cmdHead;
   const hasFold = moreCmd || !!e.diff?.hunks?.length || !!e.todos?.length;
   return (
-    <div className="mt-1" title={e.ts}>
+    <div className="mt-1" title={whenText(e)}>
       <div className="flex gap-[1ch]">
         <span className="shrink-0 select-none" style={{ color: kindColor(e) }}>{CLI_BULLET}</span>
         <span className="flex-1 min-w-0">
@@ -1432,7 +1852,7 @@ function CliTool({ e }: { e: FeedEvent }) {
 // so is anything carrying a diff, a todo list, a [background] tag or a long-runner allowance,
 // because each of those says something the summary line cannot.
 function isFoldableTool(e: FeedEvent): boolean {
-  if (e.kind !== "tool" || e.bg || e.slow) return false;
+  if (e.kind !== "tool" || e.imagePath || e.tool === "ImageGen" || e.bg || e.slow) return false;
   if (e.diff?.hunks?.length || e.todos?.length) return false;
   return e.icon === "terminal" || e.icon === "search" || e.icon === "tool";
 }
@@ -1532,7 +1952,7 @@ const CliRow = memo(function CliRow({ e, onAnswer, onRewind, onOpenAgent }: { e:
   if (e.kind === "question") return <div className="mt-1 pl-[2ch]"><QuestionEvent e={e} onAnswer={onAnswer} /></div>;
   if (e.kind === "thinking")
     return (
-      <div className="flex gap-[1ch] mt-1 text-muted" title={e.ts}>
+      <div className="flex gap-[1ch] mt-1 text-muted" title={whenText(e)}>
         <span className="shrink-0 select-none text-brand/70">{CLI_STAR}</span>
         <span className="flex-1 min-w-0 italic">
           {e.text ? <Expandable text={e.text} max={200} className="text-muted" /> : <>Thinking{!e.tokens && "…"}</>}
@@ -1542,7 +1962,7 @@ const CliRow = memo(function CliRow({ e, onAnswer, onRewind, onOpenAgent }: { e:
     );
   if (e.kind === "graph")
     return (
-      <div className="mt-1" title={e.ts}>
+      <div className="mt-1" title={whenText(e)}>
         <div className="flex gap-[1ch]">
           <span className="shrink-0 select-none text-ok">{CLI_BULLET}</span>
           <span className="flex-1 min-w-0">
@@ -1557,7 +1977,7 @@ const CliRow = memo(function CliRow({ e, onAnswer, onRewind, onOpenAgent }: { e:
       </div>
     );
   return (
-    <div className="flex gap-[1ch] mt-1" title={e.ts}>
+    <div className="flex gap-[1ch] mt-1" title={whenText(e)}>
       <span className={cls("shrink-0 select-none", e.cut ? "text-warn" : "text-brand")}>{CLI_BULLET}</span>
       {/* The bar STAYS. The real console has no rule down the left of an answer, and it was
           removed once on that reasoning — wrongly. It is one of the Studio's own additions and
@@ -1578,8 +1998,26 @@ const CliRow = memo(function CliRow({ e, onAnswer, onRewind, onOpenAgent }: { e:
   );
 }, sameEvent);
 
-function Ts({ ts }: { ts: string }) {
-  return <span className="text-muted/40 text-[0.82em] mr-1 select-none font-mono">{ts}</span>;
+// The time as the PC's own clock writes it: "2:37:05 PM" where the taskbar says 2:37 PM, "14:37:05"
+// where it says 14:37. The backend already sends the PC's local time; this only changes its look.
+const CLOCK = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+export function clockText(ts: string): string {
+  const m = /^(\d{1,2}):(\d{2}):(\d{2})$/.exec(ts || "");
+  if (!m) return ts;
+  const d = new Date(2000, 0, 1, +m[1], +m[2], +m[3]);
+  return CLOCK.format(d);
+}
+
+/** The moment itself when the row carries it (`at`, epoch seconds), else the clock text. */
+function whenText(e: { ts: string; at?: number }): string {
+  // Fall back to the clock text. This once called whenText(e) again: every row without `at` —
+  // all of a subagent's own transcript — recursed until the stack overflowed, React unmounted the
+  // whole app, and opening a subagent's chat turned the window black.
+  return e.at ? CLOCK.format(new Date(e.at * 1000)) : clockText(e.ts);
+}
+
+function Ts({ ts, at }: { ts: string; at?: number }) {
+  return <span className="text-muted/40 text-[0.82em] mr-1 select-none font-mono">{whenText({ ts, at })}</span>;
 }
 
 function EventBody({ e, onAnswer, onRewind }: { e: FeedEvent; onAnswer?: (t: string) => void; onRewind?: (uuid: string, text: string, restoreFiles: boolean) => void }) {
@@ -1742,12 +2180,68 @@ function QuestionEvent({ e, onAnswer }: { e: FeedEvent; onAnswer?: (t: string) =
   );
 }
 
+function ImageGenerationCard({ live, failed, path }: { live?: LiveImage; failed?: boolean; path?: string }) {
+  const [now, setNow] = useState(() => performance.now());
+  const active = !!live;
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => setNow(performance.now()), 120);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  // The app-server reports start and completion. Use a timing estimate for the visual fill
+  // and reserve 100% for the completed feed event.
+  const estimateSeconds = live?.expected && Number.isFinite(live.expected) && live.expected > 0
+    ? live.expected : 60;
+  const elapsedRatio = live ? Math.max(0, (now - live.startedAt) / (estimateSeconds * 1000)) : 0;
+  const progress = elapsedRatio <= 1 ? elapsedRatio * 86 : 86 + 11 * (1 - Math.exp(1 - elapsedRatio));
+  const pct = live ? Math.floor(progress) : 100;
+  const title = live ? "Creating image" : failed ? "Image generation failed" : "Image generated";
+  return (
+    <figure className="my-1 w-full max-w-[42rem] overflow-hidden rounded-xl border border-line bg-panel shadow-card">
+      <figcaption className="flex h-12 items-center gap-2.5 border-b border-line px-3.5">
+        <span className={cls("grid h-7 w-7 shrink-0 place-items-center rounded-md",
+          failed ? "bg-danger/10 text-danger" : "bg-brand/10 text-brand")}>
+          <ImageIcon size={15} aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1 text-xs font-medium text-text">{title}</span>
+        {!active && !failed && (
+          <span className="flex items-center gap-1.5 font-mono text-xs tabular-nums text-ok">
+            <Check size={14} aria-hidden="true" />100%
+          </span>
+        )}
+      </figcaption>
+      {(active || path) && (
+        <div className="relative grid aspect-video place-items-center overflow-hidden bg-bg"
+          data-image-generation-frame>
+          {path ? <FileLink path={path} framedImage /> : (
+            <div className="absolute inset-0 bg-slate-950">
+              <div className="image-generation-dots absolute inset-x-4 bottom-12 top-3 sm:inset-x-5" aria-hidden="true" />
+              <div className="absolute inset-x-4 bottom-3 flex items-center gap-3 sm:inset-x-5 sm:bottom-4">
+                <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10" role="progressbar"
+                  aria-label="Estimated image generation progress" aria-valuenow={pct}>
+                  <div className="h-full rounded-full bg-brand transition-[width] duration-300 ease-out motion-reduce:transition-none"
+                    style={{ width: `${progress}%` }} />
+                </div>
+                <span title="Estimated progress" className="min-w-[4rem] shrink-0 rounded-full border border-sky-400/20 bg-sky-950 px-2.5 py-1 text-center font-mono text-sm font-medium leading-none tabular-nums text-sky-200">
+                  ~{pct}%
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </figure>
+  );
+}
+
 function ToolEvent({ e }: { e: FeedEvent }) {
   const Icon = toolIcon(e.icon);
   // The command is collapsed by default. The TITLE and the plain-English subtitle already say
   // what is happening; the shell line underneath is the part you only want when you are
   // checking or copying it, and a run of them turns the feed into a wall of quoting and pipes.
   const [showCmd, setShowCmd] = useState(false);
+  if (e.imagePath && e.tool !== "ImageGen") return <FileLink path={e.imagePath} />;
+  if (e.tool === "ImageGen") return <ImageGenerationCard failed={e.ok === false} path={e.imagePath} />;
   // NOTHING DESCRIBES IT, SO THE COMMAND DOES. Codex sends no plain-English line with a command,
   // and a card that said only "PowerShell" hid what ran behind a click. Its first line takes the
   // subtitle's place, the way the console look already prints it in the parentheses; the rest is
@@ -2016,7 +2510,37 @@ function splitStable(text: string): [string, string] {
 
 function StreamingMarkdown({ text }: { text: string }) {
   const [head, tail] = splitStable(text);
-  return <>{head && <Markdown text={head} />}<Markdown text={tail} /></>;
+  const dirs = dirsIn(text);
+  return <MessageDirs.Provider value={dirs}>{head && <Markdown text={head} />}<Markdown text={tail} /></MessageDirs.Provider>;
+}
+
+function ChatPlan({ events, plan }: { events: FeedEvent[]; plan?: FeedTodo[] }) {
+  const [open, setOpen] = useState(false);
+  const event = useMemo(() => {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const row = events[i];
+      if (row.todos?.length) return row;
+      if (row.kind === "user" && !row.btw) break;
+    }
+  }, [events]);
+  const steps = plan ?? event?.todos;
+  if (!steps?.length) return null;
+  const done = steps.filter(t => t.status === "completed").length;
+  const current = steps.find(t => t.status === "in_progress") ?? steps.find(t => t.status !== "completed");
+  return <section className="shrink-0 min-w-0 border-b border-line bg-panel text-xs">
+    <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)}
+      className="flex items-center gap-2 w-full px-3 py-2 hover:bg-panel2 text-left">
+      <ListChecks size={15} className={current ? "text-brand" : "text-ok"} />
+      <span className="font-medium shrink-0">Plan</span>
+      <span className="text-muted tabular-nums">{done}/{steps.length}</span>
+      <span className="truncate flex-1 text-muted">{current?.content ?? "Complete"}</span>
+      {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+    </button>
+    {open && <div className="max-h-[22vh] overflow-y-auto px-4 pb-2 break-words"><TodoView todos={steps} /></div>}
+    <div role="progressbar" aria-label="Completed steps" aria-valuenow={done} aria-valuemax={steps.length}
+      className="h-0.5 bg-panel2"><div className={cls("h-full transition-all", current ? "bg-brand" : "bg-ok")}
+        style={{width: (100 * done / steps.length) + "%"}} /></div>
+  </section>;
 }
 
 function TodoView({ todos }: { todos: FeedTodo[] }) {
@@ -2031,5 +2555,25 @@ function TodoView({ todos }: { todos: FeedTodo[] }) {
         </div>
       ))}
     </div>
+  );
+}
+
+function PeerReply({ peer, fallback, onOpen }: { peer: TeamReply; fallback: string; onOpen?:(id:string)=>void }) {
+  const agent = peer.agent || fallback;
+  const name = ({ codex: "OpenAI Codex", claude: "Claude Code", deepseek: "DeepSeek" } as Record<string, string>)[agent] || agent;
+  return (
+    <section className="relative my-2 overflow-hidden rounded-xl border border-line bg-panel">
+      <div className="flex items-center gap-2 px-3 py-2 text-xs border-b border-line bg-panel2/50">
+        <Bot size={14} className="text-brand" />
+        <strong className="capitalize">{name}</strong>
+        {peer.model && peer.model !== "default" && <span className="truncate text-muted" title={peer.model}>{peer.model.split("/").pop()}</span>}
+        <span className="ml-auto shrink-0 text-muted">{peer.delegated ? "Subagent" : "Co-run"}</span>
+        {onOpen && peer.agent && <button className="text-brand shrink-0" onClick={()=>onOpen("team-"+fallback)}>Open pane</button>}
+        {peer.running ? <Loader2 size={13} className="animate-spin text-brand" /> :
+          <span className={peer.error ? "text-danger" : "text-ok"}>{peer.error ? "Failed" : "Done"}</span>}
+      </div>
+      {peer.task && <div className="px-3 pt-2 truncate text-xs text-muted" title={peer.task}>{peer.task}</div>}
+      <div className="px-3 py-2 break-words"><Markdown text={peer.text} /></div>
+    </section>
   );
 }

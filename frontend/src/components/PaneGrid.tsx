@@ -124,7 +124,10 @@ export function PaneGrid({ layout, onLayout, maxed, onMaxed, render, className }
       {!maxed && layout.rows.slice(0, -1).map((_, i) => (
         <div key={`r${i}`} onPointerDown={startDrag("row", i)} onDoubleClick={evenOut("row")}
           title="Drag to resize · double-click to even out"
-          style={{ gridRow: `${2 * i + 2}`, gridColumn: `1 / -1` }}
+          style={{ gridRow: `${2 * i + 2}`,
+            // Leave a full-height pane uninterrupted by the horizontal resize handle.
+            gridColumn: layout.panes.some(p => p.col === 0 && p.row <= i && p.row + p.rowSpan > i + 1)
+              ? "3 / -1" : "1 / -1" }}
           className={cls("cursor-row-resize flex items-center group touch-none",
             drag?.axis === "row" && drag.index === i && "bg-brand/30")}>
           <div className="h-px w-full bg-line group-hover:bg-brand transition-colors" />
@@ -141,14 +144,12 @@ export function PaneGrid({ layout, onLayout, maxed, onMaxed, render, className }
 /** A preset drawn as its own shape — a new preset gets an icon without anyone drawing one. */
 function Glyph({ rows, tone }: { rows: number[][]; tone: string }) {
   return (
-    <span className="flex flex-col gap-[1px] w-3.5 h-3">
-      {rows.map((row, ri) => (
-        <span key={ri} className="flex gap-[1px] flex-1">
-          {row.map((on, ci) => (
-            <span key={ci} className={cls("flex-1 rounded-[1px]", on ? tone : "bg-transparent")} />
-          ))}
-        </span>
-      ))}
+    <span className="grid gap-px w-3.5 h-3"
+      style={{gridTemplateColumns: `repeat(${rows[0].length}, 1fr)`, gridTemplateRows: `repeat(${rows.length}, 1fr)`}}>
+      {rows.map((row, ri) => row.map((on, ci) => on ? (
+        <span key={ri+"-"+ci} className={cls("rounded-[1px]",tone)}
+          style={{gridColumn:ci+1,gridRow:`${ri+1} / span ${rows[ri+1]?.[ci] === 0 ? 2 : 1}`}} />
+      ) : null))}
     </span>
   );
 }

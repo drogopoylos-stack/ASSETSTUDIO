@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { useStore } from "../store/useStore";
 import type { UsageAccount, UsageSummary } from "../types";
 import { CodexSignIn, useCodex } from "./CodexPanel";
+import { JobProgress } from "./TopJobProgress";
 import { cls, Meter, meterFill, meterTone, pollWhileVisible } from "./ui";
 
 const fmtDur = (s: number) => {
@@ -297,6 +298,7 @@ export function UsageLimitsBar({ className, cli }: { className?: string; cli?: b
           {usage?.stale && <span className="text-muted/60" title={usage.error || ""}>[cached]</span>}
           {connectButton}
           {refreshButton}
+          <JobProgress cli showIdle className="ml-auto" />
         </div>
         {panel}
       </div>
@@ -361,6 +363,7 @@ export function UsageLimitsBar({ className, cli }: { className?: string; cli?: b
             );
           })
         )}
+        <JobProgress showIdle className="ml-auto" />
       </div>
       {panel}
     </div>

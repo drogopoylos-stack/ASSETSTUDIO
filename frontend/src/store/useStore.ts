@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Asset, Job, SystemStats, WSEvent } from "../types";
+import type { Asset, Job, LiveWork, SystemStats, WSEvent } from "../types";
 import {
   applySkin, applyTheme, getStoredProjectCli, getStoredSkin, getStoredTheme,
   SkinId, storeProjectCli, ThemeId,
@@ -16,6 +16,7 @@ export type TabId =
   | "image"
   | "video"
   | "studio2d"
+  | "videostudio"
   | "studio3d"
   | "texture"
   | "rig"
@@ -24,6 +25,7 @@ export type TabId =
   | "jobs"
   | "compare"
   | "servers"
+  | "videoloop"
   | "settings";
 
 export interface Toast {
@@ -92,6 +94,11 @@ interface AppState {
   clearFileTarget: () => void;
   openInWorkspace: (path: string) => void;
   clearWorkspaceTarget: () => void;
+  // a subagent picked outside the Workspace (the bottom bar's list) → the Workspace opens it in a
+  // pane of its own, live. By project id, because that is what the list knows.
+  agentTarget: { projectId: string; agentId: string; nonce: number } | null;
+  openAgentInWorkspace: (projectId: string, agentId: string) => void;
+  clearAgentTarget: () => void;
 
   // cross-pane signal: jump the Claude feed to a specific prompt (Prompt History → feed)
   feedJump: { id: string; key: string; nonce: number } | null;
@@ -147,6 +154,7 @@ interface AppState {
   // live Claude-session state pushed over WS per project (SessionFeed renders from this
   // the instant it arrives; `at` lets consumers detect a stale/broken push and fall back)
   ccLive: Record<string, { state: any; at: number }>;
+  liveWork: { work: Record<string, LiveWork>; requestedAt: number; receivedAt: number };
 
   toasts: Toast[];
   toast: (message: string, kind?: Toast["kind"]) => void;
@@ -160,8 +168,8 @@ interface AppState {
   // The rule: the first composer of that project to see a NEW nonce takes it, tracked in a
   // module variable rather than in the store, because clearing a store field from inside an
   // effect does not stop a sibling's effect that is already queued for the same commit.
-  composerInsert: { projectId: string; text: string; nonce: number } | null;
-  insertIntoComposer: (projectId: string, text: string) => void;
+  composerInsert: { projectId: string; text: string; image?: string; nonce: number } | null;
+  insertIntoComposer: (projectId: string, text: string, image?: string) => void;
 
   // A MARKED-UP SCREENSHOT ON ITS WAY TO A WORKSPACE. The same channel as above cannot carry it,
   // because this one brings an attachment as well as words, it names a project the window may not
@@ -197,6 +205,8 @@ interface AppState {
 }
 
 let toastSeq = 1;
+// New assets that arrive close together are told about once (see asset_created).
+const assetBurst = { n: 0, type: "", name: "", timer: 0 };
 let noteSeq = 1;
 
 const TAB_SLUGS: TabId[] = [
@@ -237,6 +247,13 @@ export const useStore = create<AppState>((set, get) => ({
     get().setTab("workspace");
   },
   clearWorkspaceTarget: () => set({ workspaceTarget: null }),
+
+  agentTarget: null,
+  openAgentInWorkspace: (projectId, agentId) => {
+    set({ agentTarget: { projectId, agentId, nonce: Date.now() } });
+    get().setTab("workspace");
+  },
+  clearAgentTarget: () => set({ agentTarget: null }),
 
   fileTarget: null,
   openFileInWorkspace: (path, projectId) => {
@@ -360,6 +377,7 @@ export const useStore = create<AppState>((set, get) => ({
   recentAssets: [],
   agentRuns: {},
   ccLive: {},
+  liveWork: { work: {}, requestedAt: 0, receivedAt: 0 },
 
   toasts: [],
   toast: (message, kind = "info") => {
@@ -370,8 +388,8 @@ export const useStore = create<AppState>((set, get) => ({
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
   composerInsert: null,
-  insertIntoComposer: (projectId, text) =>
-    set((s) => ({ composerInsert: { projectId, text, nonce: (s.composerInsert?.nonce || 0) + 1 } })),
+  insertIntoComposer: (projectId, text, image) =>
+    set((s) => ({ composerInsert: { projectId, text, image, nonce: (s.composerInsert?.nonce || 0) + 1 } })),
 
   composerFeed: null,
   feedComposer: (projectId, text, images, send) =>
@@ -394,6 +412,14 @@ export const useStore = create<AppState>((set, get) => ({
   handleEvent: (ev) => {
     const s = get();
     switch (ev.type) {
+      case "hello": {
+        if (!Array.isArray(ev.data?.jobs)) break;
+        const jobs = Object.fromEntries(Object.entries(s.jobs).filter(([, job]) =>
+          job.status !== "running" && job.status !== "queued"));
+        for (const job of ev.data.jobs as Job[]) jobs[job.id] = job;
+        set({ jobs });
+        break;
+      }
       case "stats":
         if (ev.data) set({ stats: ev.data as SystemStats });
         break;
@@ -407,8 +433,10 @@ export const useStore = create<AppState>((set, get) => ({
           id: ev.job_id,
           status: (ev.status as any) ?? ev.job?.status ?? prev?.status ?? "running",
           progress: ev.progress ?? ev.job?.progress ?? prev?.progress ?? 0,
+          progress_known: ev.progress_known ?? ev.job?.progress_known ?? prev?.progress_known,
           step: ev.step ?? ev.job?.step ?? prev?.step ?? "",
-          eta_seconds: ev.eta_seconds ?? ev.job?.eta_seconds ?? prev?.eta_seconds ?? null,
+          eta_seconds: ev.eta_seconds !== undefined ? ev.eta_seconds : ev.job?.eta_seconds ?? null,
+          eta_updated_at: ev.eta_updated_at ?? ev.job?.eta_updated_at ?? Date.now() / 1000,
         };
         set({ jobs: { ...s.jobs, [ev.job_id]: merged } });
         break;
@@ -428,7 +456,21 @@ export const useStore = create<AppState>((set, get) => ({
       case "asset_created": {
         if (ev.asset) {
           set({ recentAssets: [ev.asset, ...s.recentAssets].slice(0, 60) });
-          get().toast(`New ${ev.asset.type}: ${ev.asset.name}`, "ok");
+          // NOT ONE NOTIFICATION PER FILE. A script that asks an image service a hundred times got
+          // a hundred "New other: cardart-...json" notifications: each API answer is saved as an
+          // asset. A data file is nothing to look at, so it makes none; pictures, models and sounds
+          // that arrive together make one, with the count.
+          if (ev.asset.type !== "other") {
+            assetBurst.n++;
+            assetBurst.type = ev.asset.type;
+            assetBurst.name = ev.asset.name;
+            window.clearTimeout(assetBurst.timer);
+            assetBurst.timer = window.setTimeout(() => {
+              const { n, type, name } = assetBurst;
+              assetBurst.n = 0;
+              get().toast(n === 1 ? `New ${type}: ${name}` : `${n} new assets, newest: ${name}`, "ok");
+            }, 1500);
+          }
         }
         break;
       }

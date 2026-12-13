@@ -278,10 +278,12 @@ export const api = {
     req<{ available: boolean; installing: boolean; error: string; venv: string }>("/api/web/status"),
   graphifyPrebuild: (path: string) =>
     req<{ scheduled: boolean }>("/api/graphify/prebuild", { method: "POST", body: JSON.stringify({ path }) }),
-  wsOpenBrowser: (path: string) =>
+  wsOpenBrowser: (path: string, projectId = "") =>
     req<{ ok: boolean; url: string; browser: string; error?: string; entry?: string;
-          live?: boolean; stale?: boolean; dev_script?: string }>("/api/workspace/open-browser",
-      { method: "POST", body: JSON.stringify({ path }) }),
+          live?: boolean; stale?: boolean; dev_script?: string; from_agent?: boolean }>("/api/workspace/open-browser",
+      { method: "POST", body: JSON.stringify({ path, project_id: projectId }) }),
+  wsAgentUrl: (projectId: string) =>
+    req<{ url: string; port?: number; at?: string }>(`/api/workspace/agent-url?project_id=${encodeURIComponent(projectId)}`),
   wsPreviewUrl: (path: string) =>
     req<{ url: string }>(`/api/workspace/preview-url?path=${encodeURIComponent(path)}`),
   // every page in a project that could BE the app, best first — the localhost menu
@@ -339,12 +341,15 @@ export const api = {
   engineProject: (path: string) =>
     req<EngineProject & { ok: boolean; dev_url: string; dev_script: string; tab?: unknown }>(
       `/api/engine/project?path=${encodeURIComponent(path)}`),
-  engineHistory: (project = "", limit = 80, kind = "", extra: { type?: string; subject?: string; q?: string } = {}) =>
+  engineHistory: (project = "", limit = 80, kind = "",
+                  extra: { type?: string; subject?: string; q?: string; hide?: string[]; noTests?: boolean } = {}) =>
     req<{ ok: boolean; total: number; items: EngineGen[];
           by_project: Record<string, number>; by_day: Record<string, number>;
           by_kind: Record<string, number>; by_type?: Record<string, number>; by_subject?: Record<string, number> }>(
       `/api/engine/history?project=${encodeURIComponent(project)}&limit=${limit}&kind=${kind}`
-      + `&type=${encodeURIComponent(extra.type || "")}&subject=${encodeURIComponent(extra.subject || "")}&q=${encodeURIComponent(extra.q || "")}`),
+      + `&type=${encodeURIComponent(extra.type || "")}&subject=${encodeURIComponent(extra.subject || "")}&q=${encodeURIComponent(extra.q || "")}`
+      + (extra.hide?.length ? `&hide=${encodeURIComponent(extra.hide.join("|"))}` : "")
+      + (extra.noTests ? "&tests=false" : "")),
   /** A person's word on what a generation depicts. It sticks; no later guess overwrites it. */
   engineTag: (id: string, subject: string, tags: string[]) =>
     req<{ ok: boolean; error?: string } & Partial<EngineGen>>("/api/engine/tag", { method: "POST", body: JSON.stringify({ id, subject, tags }) }),
@@ -358,13 +363,17 @@ export const api = {
                  extra: { type?: string; subject?: string; q?: string; fresh?: boolean; root?: string } = {}) =>
     req<{ ok: boolean; error?: string; total: number; items: import("../types").LibraryAsset[];
           by_type: Record<string, number>; by_subject: Record<string, number>; files_seen: number;
-          truncated: boolean; games?: string[] }>(
+          truncated: boolean; games?: string[];
+          /** The game's own asset pages: models.html, gallery.html. */
+          pages?: { file: string; title: string; full_title: string; rank: number }[] }>(
       `/api/engine/assets?project=${encodeURIComponent(project)}&type=${encodeURIComponent(extra.type || "")}`
       + `&subject=${encodeURIComponent(extra.subject || "")}&q=${encodeURIComponent(extra.q || "")}`
       + `&root=${encodeURIComponent(extra.root || "")}${extra.fresh ? "&fresh=1" : ""}`),
   engineGeneration: (id: string) =>
     req<{ ok: boolean; error?: string; id: string; code: string; engine: string; project: string;
-          label: string; ts: number; sheet: string; views: string[]; stats: EngineStats }>(
+          label: string; ts: number; sheet: string; views: string[]; stats: EngineStats;
+          /** The GLB files that were on the bench for this run; the code holds only a note. */
+          models?: { name: string; path: string; v?: number }[] }>(
       `/api/engine/generation?id=${encodeURIComponent(id)}`),
   // Plain URLs, not fetches: an <img src> and a dynamic import() want a string.
   /** Render a picture of each asset by calling the project's own builders. Batched and cached. */
@@ -535,7 +544,7 @@ export const api = {
   // voice input (local Whisper) — status/enable are JSON; transcribe is multipart (raw fetch).
   voiceStatus: () =>
     req<{ installed: boolean; installing: boolean; install_error: string; ready: boolean; loading: boolean; device: string; model: string; worker_error: string; task: string;
-      engine?: string; groq_model?: string; groq_key?: boolean }>("/api/voice/status"),
+      engine?: string; groq_model?: string; groq_key?: boolean; language?: string }>("/api/voice/status"),
   voiceEnable: () => req<any>("/api/voice/enable", { method: "POST" }),
   voiceTranscribe: async (blob: Blob, task: string) => {
     const fd = new FormData();
@@ -723,6 +732,14 @@ export const api = {
   wsCopy: (path: string, destDir: string) =>
     req<{ ok: boolean; path: string; name: string }>("/api/workspace/copy", { method: "POST", body: JSON.stringify({ path, dest_dir: destDir }) }),
   // where a chat link actually points (for "copy full path") — same resolver as the thumbnail
+  /** Is this exact file there? No search by name: a miss is a 404 at once. */
+  /** The first of these places that exists (absolute, or from the user's own folder). One call
+   *  for every place a name written in a chat answer can be. */
+  wsFirst: (paths: string[], under: string[] = [], name = "") =>
+    req<{ path: string; index: number }>("/api/workspace/first",
+      { method: "POST", body: JSON.stringify({ paths, under, name }) }),
+  wsExists: (path: string) =>
+    req<{ path: string }>(`/api/workspace/resolve?strict=1&path=${encodeURIComponent(path)}`),
   wsResolve: (path: string, root = "") =>
     req<{ path: string }>(`/api/workspace/resolve?path=${encodeURIComponent(path)}${root ? `&root=${encodeURIComponent(root)}` : ""}`),
   wsReveal: (path: string, root = "") =>
@@ -751,6 +768,7 @@ export const api = {
 
   // mission control (Claude Code projects)
   mission: (force = false) => req<MissionOverview>(`/api/mission/overview${force ? "?force=true" : ""}`),
+  missionRail: () => req<{ projects: Record<string, { last: number; awaiting: boolean; elapsed?: number }> }>("/api/mission/rail"),
   missionOpen: (path: string, target: "vscode" | "folder" = "vscode") =>
     req<any>("/api/mission/open", { method: "POST", body: JSON.stringify({ path, target }) }),
   missionFeed: (projectId: string, limit = 50, session = "", kinds = "") =>
@@ -798,6 +816,7 @@ export const api = {
   // Codex: each call may wait for the Codex app-server to start (about a second, once)
   codexStatus: (fresh = false) =>
     req<import("../types").CodexStatus>(`/api/codex/status${fresh ? "?fresh=true" : ""}`, { timeoutMs: 60_000 }),
+  codexUsage: () => req<import("../types").UsageSummary>("/api/codex/usage", { timeoutMs: 45_000 }),
   codexRecheck: () =>
     req<import("../types").CodexStatus>("/api/codex/recheck", { method: "POST", timeoutMs: 60_000 }),
   codexLogin: (kind: "chatgpt" | "device" | "apikey", api_key = "") =>
@@ -853,6 +872,8 @@ export const api = {
     req<{ sending: boolean; pending?: number }>(`/api/mission/projects/${encodeURIComponent(projectId)}/sending`),
   liveStatus: () => req<{ statuses: Record<string, boolean>;
     agents?: Record<string, string>;
+    agent_feeds?: Record<string, {root:string;agent:string;count:number}>;
+    work?: Record<string, import("../types").LiveWork>;
     /** subagents in flight per project: writing right now PLUS dispatched and quiet */
     running_agents?: Record<string, number>;
     /** of those, the ones that have not written for 90s. A background agent sits quiet inside a

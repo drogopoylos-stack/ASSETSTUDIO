@@ -8,7 +8,9 @@ const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)
 
 // Context-window fill for a Claude Code session: % used + headroom until
 // auto-compact. Pass `data` (from the mission overview) or `projectId` to self-fetch.
-export function ContextMeter({ data, projectId, folderId, className, onCompact, refreshSignal, cli }: {
+export function ContextMeter({ paneAgent, data, projectId, folderId, className, onCompact, refreshSignal, cli, ring }: {
+  /** the pane-header form: a small ring with the % inside; details and "Compact now" on click */
+  ring?: boolean; paneAgent?: string;
   data?: ContextInfo; projectId?: string; className?: string; onCompact?: () => void;
   /** The folder the chat box keeps its settings under (the pane's project id). `projectId` is the
    *  feed's id, which carries an "<engine>--" prefix for an alternate engine. */
@@ -19,6 +21,7 @@ export function ContextMeter({ data, projectId, folderId, className, onCompact, 
   cli?: boolean;
 }) {
   const [ctx, setCtx] = useState<ContextInfo | null>(data || null);
+  const [ringOpen, setRingOpen] = useState(false);
   useEffect(() => {
     if (data) { setCtx(data); return; }
     if (!projectId) return;
@@ -42,7 +45,7 @@ export function ContextMeter({ data, projectId, folderId, className, onCompact, 
   // THIS folder's agent, not the last one picked anywhere: with Codex in one pane, the pane beside
   // it said "stateless" too.
   const folder = folderId || projectId || "";
-  const [agentSel, setAgentSel] = useState(() => folderAgent(folder));
+  const [folderSelection, setAgentSel] = useState(() => folderAgent(folder));
   useEffect(() => {
     const read = () => setAgentSel(folderAgent(folder));
     read();
@@ -55,6 +58,7 @@ export function ContextMeter({ data, projectId, folderId, className, onCompact, 
   // Kimi streams through the same engine with its own sessions → it gets the REAL context
   // meter (the parent passes the kimi-- prefixed project id); only one-shot agents are stateless.
   // An alternate engine's feed ("qwen--<folder>") is a real session with a real window.
+  const agentSel = paneAgent || folderSelection;
   if (agentSel && agentSel !== "claude" && agentSel !== "kimi" && feedAgent(projectId || folder, folder) === "claude") {
     const model = readPref("model", folder, agentSel, "default");
     const name = agentSel.charAt(0).toUpperCase() + agentSel.slice(1);
@@ -126,6 +130,55 @@ export function ContextMeter({ data, projectId, folderId, className, onCompact, 
             · {rem}%<span data-opt="2">{rem < 25 ? " — compact now" : " to compact"}</span>
           </button>
         ) : <span className="text-muted/60">· {rem}%<span data-opt="2"> to compact</span></span>}
+      </span>
+    );
+  }
+
+  // The ring (2026-11-22, the owner's layout): the number inside, the fill around it, and the
+  // words ("68% to compact") only in the tooltip and the menu a click opens. Compact is still
+  // one click away — in that menu, so a click on a small circle can never start one by accident.
+  if (ring) {
+    const R = 9, C = 2 * Math.PI * R;
+    const stroke = est ? "rgb(var(--c-ok))" : ctx.compacting ? "rgb(var(--c-warn))" : rem < 8 ? "rgb(var(--c-danger))"
+      : rem < 25 ? "rgb(var(--c-warn))" : "rgb(var(--c-brand))";
+    return (
+      <span className={cls("relative inline-flex", className)}>
+        <button onClick={() => setRingOpen((v) => !v)} title={tip}
+          className={cls("relative h-[22px] w-[22px] shrink-0 rounded-full", ctx.compacting && "animate-pulse")}>
+          <svg viewBox="0 0 24 24" className="h-full w-full -rotate-90">
+            <circle cx="12" cy="12" r={R} fill="none" stroke="rgb(var(--c-line))" strokeWidth="3" />
+            <circle cx="12" cy="12" r={R} fill="none" stroke={stroke} strokeWidth="3" strokeLinecap="round"
+              strokeDasharray={`${(Math.max(2, pct) / 100) * C} ${C}`} className="transition-all duration-500" />
+          </svg>
+          <span className={cls("absolute inset-0 flex items-center justify-center font-mono text-[8.5px] font-semibold", txt === "text-muted" ? "text-text/85" : txt)}>
+            {shown}
+          </span>
+        </button>
+        {ringOpen && (
+          <>
+            <div className="fixed inset-0 z-[60]" onClick={() => setRingOpen(false)} />
+            <div className="absolute right-0 top-7 z-[61] card p-3 w-64 text-[11px] shadow-card">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="font-medium">Context</span>
+                <span className={cls("font-mono", txt === "text-muted" ? "text-text/85" : txt)}>{est ? "~" : ""}{shown}% used</span>
+              </div>
+              <div className="h-1.5 rounded bg-panel2 overflow-hidden mb-1.5">
+                <div className={cls("h-full", col)} style={{ width: `${pct}%` }} />
+              </div>
+              <div className="text-muted leading-snug">
+                {k(ctx.ctx_used)} of {k(ctx.ctx_max)} tokens ·{" "}
+                {ctx.compacting ? "compacting now…" : est ? `just ${ctx.compact_trigger === "auto" ? "auto-" : ""}compacted` : `${rem}% left before it compacts by itself`}
+              </div>
+              {onCompact && !ctx.compacting && (
+                <button className="btn text-xs w-full justify-center mt-2"
+                  onClick={() => { setRingOpen(false); onCompact(); }}
+                  title="Run /compact now to summarize the conversation and free up the context window">
+                  Compact now
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </span>
     );
   }

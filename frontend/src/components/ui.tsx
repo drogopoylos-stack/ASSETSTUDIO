@@ -1,4 +1,5 @@
 import React from "react";
+import { SETTINGS_CHANNEL } from "./engine/prefs";
 
 export function cls(...xs: (string | false | null | undefined)[]) {
   return xs.filter(Boolean).join(" ");
@@ -210,6 +211,16 @@ export function Empty({ icon, label }: { icon?: React.ReactNode; label: string }
 let _settings: { at: number; data: Record<string, unknown> } | null = null;
 let _settingsInflight: Promise<Record<string, unknown>> | null = null;
 
+// Invalidate even while Workspace is unmounted on the Settings tab.
+if (typeof window !== "undefined" && typeof BroadcastChannel !== "undefined") {
+  const updates = new BroadcastChannel(SETTINGS_CHANNEL);
+  updates.onmessage = () => {
+    _settings = null;
+    window.dispatchEvent(new Event("studio-settings-refresh"));
+  };
+  import.meta.hot?.dispose(() => updates.close());
+}
+
 async function readSettings(): Promise<Record<string, unknown>> {
   if (_settings && Date.now() - _settings.at < 30_000) return _settings.data;
   if (!_settingsInflight) {
@@ -243,7 +254,12 @@ export function useSetting<T>(key: string, fallback: T): T {
     read();
     const again = () => { _settings = null; read(); };
     window.addEventListener("focus", again);
-    return () => { alive = false; window.removeEventListener("focus", again); };
+    window.addEventListener("studio-settings-refresh", read);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", again);
+      window.removeEventListener("studio-settings-refresh", read);
+    };
     // `fallback` is a literal at every call site; listing it would re-run this on each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);

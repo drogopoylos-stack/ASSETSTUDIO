@@ -32,7 +32,7 @@ import {
   Minimize2,
   MessageSquare,
   Pencil,
-  Pin,
+  Pin, PinOff,
   Play,
   Plus,
   RefreshCw,
@@ -47,7 +47,7 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import { useStore } from "../store/useStore";
-import type { Checkpoint, CheckpointChange, EngineFeed, EntryInfo, FileResult, RunningAgent, Session, Skill, TreeEntry, WorkspaceRoot } from "../types";
+import type { AgentInfo, Checkpoint, CheckpointChange, EngineFeed, EntryInfo, FileResult, RunningAgent, Session, Skill, TreeEntry, WorkspaceRoot } from "../types";
 import { cls, humanBytes, pollWhileVisible, timeAgo, useSetting } from "../components/ui";
 import { folderAgent, paneAgent, writePaneAgent, sendSettings } from "../components/sendPrefs";
 import { WorktreeDialog } from "../components/WorktreeDialog";
@@ -77,11 +77,14 @@ import { GitPanel } from "../components/GitPanel";
 import { GitMarksContext, markLook, markOf, useGitMarks, useMarks } from "../components/gitMarks";
 import { SubAgentPanel } from "../components/SubAgentPanel";
 import { SkillsBrowser, useSkills } from "../components/SkillsBrowser";
-import { buildTree, WorkspaceTree } from "../components/WorkspaceTree";
+import { buildTree, WorkspaceTree, WS_MARK } from "../components/WorkspaceTree";
+import type { WsState } from "../components/WorkspaceTree";
+import { AgentMark, agentColor, ExplorerAgents } from "../components/ExplorerAgents";
+import { CHAT_DND, ProjectDropZone, ProjectChats, useProjectGroups } from "../components/ProjectGroups";
 import { PasteBoard } from "../components/PasteBoard";
 import { RunningAgents } from "../components/RunningAgents";
 import { PANE_DND, PaneGrid, PresetButton, useLayout } from "../components/PaneGrid";
-import { preset, splitChatPane, type Pane, type PresetId } from "../components/paneLayout";
+import { fitAgentPanes, preset, splitChatPane, type Pane, type PresetId } from "../components/paneLayout";
 import { carriesFiles, openedMessage, planOpen, type Dropped } from "../components/dropFolder";
 
 /** What a tab sets while it is being dragged, so a pane can tell a file tab from a pane. */
@@ -321,6 +324,21 @@ export default function Workspace() {
   }, [feedId]);
   const togglePin = (r: WorkspaceRoot) => setPinned((ps) => { const k = wsNorm(r.path); const next = ps.includes(k) ? ps.filter((x) => x !== k) : [...ps, k]; try { localStorage.setItem("ws-pinned", JSON.stringify(next)); } catch { /* ignore */ } return next; });
   const [showTree, setShowTree] = useState(() => localStorage.getItem("ws-showtree") !== "0");
+  const [showPinned, setShowPinned] = useState(() => localStorage.getItem("ws-showpinned") !== "0");
+  const togglePinned = () => setShowPinned((v) => { const n = !v; try { localStorage.setItem("ws-showpinned", n ? "1" : "0"); } catch { /* ignore */ } return n; });
+  const [projectHeight, setProjectHeight] = useState<number | null>(() => {
+    const saved = Number(localStorage.getItem("ws-project-height"));
+    return saved >= 5 && saved <= 95 ? saved : null;
+  });
+  const splitBox = useRef<HTMLDivElement>(null);
+  const projectsBox = useRef<HTMLDivElement>(null);
+  const projectPercent = () => 100 * (projectsBox.current?.offsetHeight || 0) / (splitBox.current?.clientHeight || 1);
+  const resizeProjects = (percent: number | null) =>
+    setProjectHeight(percent === null ? null : Math.max(5, Math.min(95, percent)));
+  useEffect(() => {
+    if (projectHeight === null) localStorage.removeItem("ws-project-height");
+    else localStorage.setItem("ws-project-height", String(projectHeight));
+  }, [projectHeight]);
   const gitMarks = useGitMarks(showTree ? activeRoot?.path : undefined, reloadKey);
   const toggleTree = () => setShowTree((v) => { const n = !v; try { localStorage.setItem("ws-showtree", n ? "1" : "0"); } catch { /* ignore */ } return n; });
   // per-workspace status: working (spinner) / done-unseen (green tick) / idle (grey)
@@ -358,6 +376,14 @@ export default function Workspace() {
   const [wsPanel, setWsPanel] = useState(false);
   const [wsQuery, setWsQuery] = useState("");
   const [agentColour, setAgentColour] = useState<Record<string, string>>({});
+  const [workspaceAgents, setWorkspaceAgents] = useState<AgentInfo[]>([]);
+  const [shortcutRoot, setShortcutRoot] = useState<WorkspaceRoot>();
+  const [chatDrag, setChatDrag] = useState<{ root: WorkspaceRoot; agents: AgentInfo[]; session?: Session }>();
+  useEffect(() => {
+    const end = () => setChatDrag(undefined);
+    window.addEventListener("dragend", end);
+    return () => window.removeEventListener("dragend", end);
+  }, []);
   // What to call each engine in a panel's own words ("Claude Code", "Codex", "DeepSeek Harness").
   // The panels used to say "Claude" in their copy whatever was selected, which on a DeepSeek pane
   // is not a cosmetic slip: it is the panel telling you it is showing somebody else's work.
@@ -365,6 +391,7 @@ export default function Workspace() {
   useEffect(() => {
     api.missionAgents()
       .then((r) => {
+        setWorkspaceAgents(r.agents);
         setAgentColour(Object.fromEntries(r.agents.map((a) => [a.id, a.color])));
         setAgentName(Object.fromEntries(r.agents.map((a) => [a.id, a.name])));
       })
@@ -380,7 +407,7 @@ export default function Workspace() {
   const activeAgentName = nameOfAgent(activeAgent);
   const workingColour = (wid: string) => {
     const a = busyAgent[wid] || "claude";
-    return a === "claude" ? "" : (agentColour[a] || "#8b8b8b");
+    return agentColor(a, agentColour[a] || "#8b8b8b");
   };
   // Publish which workspace is on screen so the turn-end notifier (App -> useTurnEndNotifier)
   // can stay quiet about the one you are already watching, while still telling you about the
@@ -391,7 +418,35 @@ export default function Workspace() {
   }, [activeRoot?.id]);
   const [unseen, setUnseen] = useState<Set<string>>(() => new Set());
   const prevBusy = useRef<Record<string, boolean>>({});
-  const wsStatus = (wid: string): "working" | "done" | "idle" => (busyMap[wid] ? "working" : unseen.has(wid) ? "done" : "idle");
+  // When each project last did anything, and whether it ended on a question to you: the cached
+  // overview's two facts, polled slowly (they change at the pace of a turn, not of a frame).
+  const [rail, setRail] = useState<Record<string, { last: number; awaiting: boolean; elapsed?: number }>>({});
+  const railAt = useRef(0);
+  useEffect(() => pollWhileVisible(() => api.missionRail()
+    .then((r) => { setRail(r.projects || {}); railAt.current = Date.now() / 1000; }).catch(() => {}), 20000), []);
+  // "12m": how long a working project has run, else how long since it last did anything.
+  const wsTime = (wid: string): string => {
+    const f = rail[wid.toLowerCase()];
+    if (!f) return "";
+    const now = Date.now() / 1000;
+    const t = busyMap[wid] && f.elapsed ? f.elapsed + (now - railAt.current) : busyMap[wid] ? 0 : (f.last ? now - f.last : 0);
+    if (!t || t < 0) return "";
+    if (t < 60) return busyMap[wid] ? `${Math.floor(t)}s` : "now";
+    if (t < 3600) return `${Math.floor(t / 60)}m`;
+    if (t < 86400) return `${Math.floor(t / 3600)}h`;
+    if (t < 86400 * 30) return `${Math.floor(t / 86400)}d`;
+    return `${Math.floor(t / (86400 * 30))}mo`;
+  };
+  const wsStatus = (wid: string): WsState => {
+    if (busyMap[wid]) return "working";
+    const f = rail[wid.toLowerCase()];
+    const asleep = !!f?.last && Date.now() / 1000 - f.last > 7 * 86400;
+    // Amber while the question is fresh; grey once it has waited over an hour.
+    if (f?.awaiting && !asleep) return f.last && Date.now() / 1000 - f.last > 3600 ? "asks_old" : "asks";
+    if (unseen.has(wid)) return "done";
+    if (asleep) return "sleeping";
+    return "idle";
+  };
   useEffect(() => {
     let alive = true;
     const tick = () => api.liveStatus().then((r) => {
@@ -568,18 +623,25 @@ export default function Workspace() {
     return o;
   }, [pinOpen, wsFiltered, wsQuery]);
 
+  const groups = useProjectGroups(gitRoots);
+  const { groupOf } = groups;
+  function leaveCategory(root: WorkspaceRoot, keepPinned: boolean) {
+    groups.removeFromCategory(root.path);
+    if (pinned.includes(wsNorm(root.path)) !== keepPinned) togglePin(root);
+    if (keepPinned && !showPinned) togglePinned();
+  }
   const pinnedRows = useMemo(() => {
-    const shown = gitRoots.filter((r) => pinned.includes(wsNorm(r.path)));
+    const shown = gitRoots.filter((r) => pinned.includes(wsNorm(r.path)) && !groupOf(r.path));
     return shown.map((r) => ({
       r,
       kids: r.kind === "primary" && r.repo
         ? gitRoots
-            .filter((x) => x.repo === r.repo && x.path !== r.path)
+            .filter((x) => x.repo === r.repo && x.path !== r.path && !groupOf(x.path))
             .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name)
               : a.kind === "worktree" ? -1 : 1))
         : [],
     }));
-  }, [gitRoots, pinned]);
+  }, [gitRoots, pinned, groupOf]);
   const [wtFor, setWtFor] = useState<WorkspaceRoot | null>(null);
   const [gitFor, setGitFor] = useState<WorkspaceRoot | null>(null);
   const activeGit = activeRoot ? gitInfo[wsNorm(activeRoot.path)] : undefined;
@@ -1226,6 +1288,7 @@ export default function Workspace() {
         } catch { /* ignore */ }
       }
       if (wsNorm(localStorage.getItem("ws-root") || "") === oldN) localStorage.setItem("ws-root", r.path);
+      groups.rename(oldN, wsNorm(r.path));
       setPinned((ps) => ps.map((x) => (x === oldN ? newN : x)));
       // open editor tabs keep working inside the renamed folder
       const oldP = root.path.replace(/\\/g, "/").toLowerCase();
@@ -1239,14 +1302,14 @@ export default function Workspace() {
       toast(`Renamed to ${r.name} — Claude's context moved with it (${r.migrated_sessions} session folder${r.migrated_sessions === 1 ? "" : "s"} migrated)`, "ok");
     } catch (e: any) { toast(`Rename failed: ${e.message}`, "danger"); }
   }
-  function reorderRoots(fromPath: string, toPath: string) {
+  function reorderRoots(fromPath: string, toPath: string, after = false) {
     setRoots((rs) => {
       const from = rs.findIndex((x) => x.path === fromPath);
       const to = rs.findIndex((x) => x.path === toPath);
       if (from < 0 || to < 0 || from === to) return rs;
       const next = rs.slice();
       const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved);
+      next.splice(to - (from < to ? 1 : 0) + (after ? 1 : 0), 0, moved);
       try { localStorage.setItem("ws-order", JSON.stringify(next.map((x) => wsNorm(x.path)))); } catch { /* ignore */ }
       return next;
     });
@@ -1325,6 +1388,45 @@ export default function Workspace() {
     setSess(paneId, { type: "live" });
     setFocusPane(paneId);
     setActiveRoot(root);
+  }
+
+  /** One engine's chat of a project, in one pane. */
+  function placeChat(paneId: string, root: WorkspaceRoot, agent: string, session?: string) {
+    const panes = pinAll(layout.panes).map((p) =>
+      p.id === paneId ? { ...p, kind: "chat" as const, ref: root.id } : p);
+    if (clashPane(paneId, root.id, agent, panes)) { toast(clashMessage(agent), "warn"); return; }
+    writePaneAgent(paneId, root.id, agent);
+    setAgentTick((n) => n + 1);
+    setLayout({ ...layout, panes });
+    setSess(paneId, session ? { type: "session", id: session } : { type: "live" });
+    setFocusPane(paneId);
+    setActiveRoot(root);
+    if (maxPane && maxPane !== paneId) setMaxPane(paneId);
+    setWsPanel(false);
+    flash(paneId);
+  }
+
+  /** Every listed engine of one project, each in its own pane. */
+  function openGroup(root: WorkspaceRoot, agents: AgentInfo[], target?: string) {
+    const existing = pinAll(layout.panes);
+    const have = new Set(existing.filter((p) => p.kind === "chat" && p.ref === root.id)
+      .map((p) => engineKey(agentOf(root.id, p.id))));
+    const missing = agents.filter((a) => !have.has(engineKey(a.id)));
+    const empty = existing.filter((p) => p.kind === "editor" && !tabsIn(p.id).length);
+    const next = fitAgentPanes({ ...layout, panes: existing }, missing.length - empty.length);
+    const free = next.panes.filter((p) => empty.some((x) => x.id === p.id) || !existing.some((x) => x.id === p.id));
+    const first = free.findIndex((p) => p.id === target);
+    if (first > 0) free.unshift(...free.splice(first, 1));
+    const added = new Map(missing.slice(0, free.length).map((a, i) => [free[i].id, a.id]));
+    const panes = next.panes.map((p) => added.has(p.id) ? { ...p, kind: "chat" as const, ref: root.id } : p);
+    for (const [pane, agent] of added) { writePaneAgent(pane, root.id, agent); setSess(pane, { type: "live" }); }
+    const shape: PresetId = panes.length === layout.panes.length ? presetId
+      : panes.length === 3 ? "mainSide" : FIT[Math.min(panes.length, 6) - 1];
+    setLayout({ ...next, panes }, shape);
+    setAgentTick((n) => n + 1);
+    setActiveRoot(root);
+    setMaxPane(null);
+    setWsPanel(false);
   }
 
   /** "+" on an agent pane: where the second agent goes. */
@@ -1550,7 +1652,7 @@ ${text.trim()}`;
   // light up for a project or a file tab without being told which one until the drop.
   const paneOver = (paneId: string, takesTabs: boolean) => (e: React.DragEvent) => {
     const t = e.dataTransfer.types;
-    if (!(t.includes(PANE_DND) || t.includes(ROOT_DND) || (takesTabs && t.includes(TAB_DND)))) return;
+    if (!(t.includes(CHAT_DND) || t.includes(PANE_DND) || t.includes(ROOT_DND) || (takesTabs && t.includes(TAB_DND)))) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     // dragover fires many times a second; only ever set state when it actually changed.
@@ -1561,6 +1663,14 @@ ${text.trim()}`;
   };
   const paneDrop = (paneId: string, takesTabs: boolean) => (e: React.DragEvent) => {
     setDropHint("");
+    if (chatDrag && e.dataTransfer.types.includes(CHAT_DND)) {
+      e.preventDefault(); e.stopPropagation();
+      const { root, agents, session } = chatDrag;
+      if (agents.length === 1) placeChat(paneId, root, agents[0].id, session?.id);
+      else openGroup(root, agents, paneId);
+      setChatDrag(undefined);
+      return;
+    }
     const path = e.dataTransfer.getData(ROOT_DND);
     if (path) {
       e.preventDefault(); e.stopPropagation();
@@ -1601,6 +1711,12 @@ ${text.trim()}`;
     return (
       <div className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center
         ring-2 ring-inset ring-brand/70 bg-brand/10">
+        {chatDrag && (
+          <span className="px-3 py-1.5 rounded-md bg-panel border border-brand/50 text-xs font-medium shadow-card flex items-center gap-2">
+            {chatDrag.agents.map((a) => <AgentMark key={a.id} id={a.id} color={a.color} />)}
+            {chatDrag.root.name} / {chatDrag.agents.length === 1 ? chatDrag.agents[0].name : "Open all in panes"}
+          </span>
+        )}
         {rootDrag && (
           <span className="px-3 py-1.5 rounded-md bg-panel border border-brand/50 text-brand text-xs font-medium shadow-card flex items-center gap-1.5">
             <Folder size={13} /> open {rootDrag.name} here
@@ -1662,6 +1778,7 @@ ${text.trim()}`;
               <span className="truncate max-w-[8rem]">{root?.name || "pick a project"}</span>
               <ChevronDown size={10} className="shrink-0 opacity-60" />
             </button>
+            {rid && !term && <AgentMark id={agentOf(rid, pane.id)} color={agentColour[agentOf(rid, pane.id)]} size={14} />}
             {rid && <ModelBadge projectId={feed} folderId={rid} cli={cli} />}
             {/* Goes before the branch does. Which branch an agent is on is the thing you cannot
                 afford to be wrong about with two of them side by side; which saved conversation
@@ -1674,7 +1791,11 @@ ${text.trim()}`;
             {/* feed (not root.id) so the working indicator tracks the SAME session the feed
                 renders — in Kimi mode they are different universes. First to go when narrow:
                 the feed shows the same running row at its foot. */}
-            {rid && <span data-opt="1"><WorkingPulse projectId={feed} className="ml-0.5" /></span>}
+            {rid && <span data-opt="1" className="min-w-0 flex"><WorkingPulse projectId={feed} capsule={!cli} className="ml-0.5" /></span>}
+          </div>
+          <div className="flex items-center shrink-0 pl-1 gap-1.5">
+            {/* The localhost and branch chips sit on the right, beside the context ring: the left
+                group is the one that is squeezed, and these two are buttons you reach for. */}
             {root && (
               <div data-opt="2" className="relative shrink-0 flex items-center">
                 <button className="pl-1.5 pr-1 h-5 rounded-l border border-r-0 border-line bg-panel2/60 text-[10px] font-mono text-muted hover:text-brand hover:border-brand/50 flex items-center gap-1"
@@ -1745,10 +1866,8 @@ ${text.trim()}`;
                 {git.dirty && <span className="h-1.5 w-1.5 rounded-full bg-warn shrink-0" />}
               </button>
             )}
-          </div>
-          <div className="flex items-center shrink-0 pl-1">
             {rid && !term && <span data-opt="1"><SpeedMeter projectId={feed} cli={cli} /></span>}
-            {rid && !term && <ContextMeter projectId={feed} folderId={rid} className="ml-1" onCompact={() => compactNow(root, pane.id)} refreshSignal={ctxNonce} cli={cli} />}
+            {rid && !term && <ContextMeter projectId={feed} folderId={rid} className="ml-1" onCompact={() => compactNow(root, pane.id)} refreshSignal={ctxNonce} cli={cli} ring={!cli} paneAgent={agentOf(rid, pane.id)} />}
             {root && <button className="chip ml-1" title="Open a second agent on this project" aria-label="Open second agent"
               disabled={secondBusy}
               onClick={(ev) => {
@@ -2012,6 +2131,55 @@ ${text.trim()}`;
     );
   }
 
+  const chatRows = {
+    category: (r: WorkspaceRoot) => groups.groupOf(r.path)?.color,
+    toggleChats: groups.toggle,
+    chats: (r: WorkspaceRoot) => groups.isExpanded(r) && (
+      <ProjectChats root={r} agents={workspaceAgents}
+        selected={activeRoot?.id === r.id ? agentOf(r.id, focusPane) : undefined}
+        busy={busyMap[r.id] ? busyAgent[r.id] : undefined}
+        manage={() => setShortcutRoot(r)}
+        onDragChat={(e, agents, session) => {
+          e.stopPropagation();
+          e.dataTransfer.setData(CHAT_DND, r.id);
+          e.dataTransfer.effectAllowed = "move";
+          setChatDrag({ root: r, agents, session });
+        }}
+        onOpenAll={(agents) => openGroup(r, agents)}
+        onPick={(agent, session) => {
+          const match = chatPanes.find((p) => rootOf(p)?.id === r.id && engineKey(agentOf(r.id, p.id)) === engineKey(agent));
+          const pane = match || chatPanes.find((p) => p.id === focusPane) || chatPanes[0];
+          if (pane) placeChat(pane.id, r, agent, session?.id);
+        }} />
+    ),
+  };
+  function finishProjectDrop(path: string, anchor: string, after: boolean) {
+    if (anchor && anchor !== path) reorderRoots(path, anchor, after);
+    setPinDrag(null);
+    setRootDrag(null);
+    setDropHint("");
+  }
+  const projectList = (rows: typeof pinnedRows) => (
+    <WorkspaceTree {...chatRows}
+      rows={rows} activePath={activeRoot?.path} open={pinOpen} onToggle={togglePinOpen}
+      onSelect={openInPane} onContext={(r, x, y) => openRootMenu(r, x, y)}
+      statusOf={wsStatus} timeOf={wsTime} fanoutOf={fanoutOf}
+      quietOf={(id) => quiet[id] || 0}
+      agentOf={(id) => busyAgent[id] || ""} colourOf={workingColour}
+      drag={{
+        path: pinDrag,
+        onStart: (r, e) => {
+          setPinDrag(r.path);
+          // Two meanings for one gesture: dropped on the list it moves the project, dropped on a
+          // pane it opens the project there.
+          e.dataTransfer.setData(ROOT_DND, r.path);
+          e.dataTransfer.effectAllowed = "move";
+          setRootDrag(r);
+        },
+        onEnd: () => { setPinDrag(null); setRootDrag(null); setDropHint(""); },
+      }} />
+  );
+
   return (
     // data-skin here, not on <html>: the console palette and face cascade down this pane only.
     <div data-skin={chromeCli ? "cli" : undefined} className="h-full flex flex-col bg-bg text-text text-sm">
@@ -2130,6 +2298,10 @@ ${text.trim()}`;
           </>
         );
       })()}
+      {groups.dialog}
+      {shortcutRoot && <ExplorerAgents root={shortcutRoot} agents={workspaceAgents}
+        onClose={() => setShortcutRoot(undefined)}
+        onSave={() => { if (!groups.isExpanded(shortcutRoot)) groups.toggle(shortcutRoot); }} />}
       {menu && (() => {
         const e = menu.entry;
         const isRoot = !!menu.isRoot;
@@ -2195,7 +2367,20 @@ ${text.trim()}`;
                 },
               }] : []),
               { label: "Open in new window", icon: AppWindow, on: () => detachWorkspace(e.path) },
-              ...(root ? [{ label: pinned.includes(wsNorm(root.path)) ? "Unpin from quick list" : "Pin to quick list", icon: Pin, on: () => togglePin(root) }] : []),
+              ...(root ? [
+                { label: groups.isExpanded(root) ? "Collapse chats" : "Expand chats", icon: Bot, on: () => {
+                  if (!groups.isExpanded(root) && !groups.groupOf(root.path) && !pinned.includes(wsNorm(root.path))) { setWsQuery(root.name); setWsPanel(true); }
+                  groups.toggle(root);
+                } },
+                { label: "Add or remove agents", icon: Bot, on: () => setShortcutRoot(root) },
+                { label: "Move to category...", icon: FolderPlus, on: () => groups.setTarget(root) },
+                ...(groupOf(root.path) ? [
+                  { label: "Move to Pinned", icon: Pin, on: () => leaveCategory(root, true) },
+                  { label: "Unpin from Explorer", icon: PinOff, on: () => leaveCategory(root, false) },
+                ] : [
+                  { label: pinned.includes(wsNorm(root.path)) ? "Unpin from quick list" : "Pin to quick list", icon: Pin, on: () => togglePin(root) },
+                ]),
+              ] : []),
               ...(root ? [{ label: "Rename project…", icon: Pencil, on: () => renameRoot(root) }] : []),
               ...(root ? [{ label: "Remove from workspace", icon: X, on: () => removeRoot(root), danger: true }] : []),
             ];
@@ -2206,7 +2391,7 @@ ${text.trim()}`;
           ]),
         ];
         const left = Math.min(menu.x, window.innerWidth - 224);
-        const top = Math.min(menu.y, window.innerHeight - (items.length * 34 + 16));
+        const top = Math.max(4, Math.min(menu.y, window.innerHeight - (items.length * 34 + 16)));
         return (
           <>
             <div className="fixed inset-0 z-[90]" onClick={() => setMenu(null)} onContextMenu={(ev) => { ev.preventDefault(); setMenu(null); }} />
@@ -2315,7 +2500,7 @@ ${text.trim()}`;
 
           {wsPanel && (
             <>
-              <div className="fixed inset-0 z-[70]" onClick={() => setWsPanel(false)} />
+              <div className={cls("fixed inset-0 z-[70]", chatDrag && "pointer-events-none")} onClick={() => setWsPanel(false)} />
               {/* Drop a folder anywhere on this card and it becomes a workspace. */}
               <div className={cls("absolute left-full top-0 ml-1 z-[71] card p-0 w-72 max-h-[70vh] overflow-auto shadow-card",
                                   folderDrop === "panel" && "ring-2 ring-inset ring-brand/70 bg-brand/5")}
@@ -2360,11 +2545,11 @@ ${text.trim()}`;
                   {wsRows.length > 0 && wsFiltered.length === 0 && (
                     <div className="px-2 py-3 text-muted/60 text-xs">nothing matches “{wsQuery}”</div>
                   )}
-                  <WorkspaceTree
+                  <WorkspaceTree {...chatRows}
                     rows={wsFiltered} activePath={activeRoot?.path} open={wsOpen} onToggle={togglePinOpen}
                     onSelect={(r) => { openInPane(r); setWsPanel(false); }}
                     onContext={(r, x, y) => { setWsPanel(false); openRootMenu(r, x, y); }}
-                    statusOf={wsStatus} fanoutOf={fanoutOf}
+                    statusOf={wsStatus} timeOf={wsTime} fanoutOf={fanoutOf}
                     quietOf={(id) => quiet[id] || 0}
                     agentOf={(id) => busyAgent[id] || ""} colourOf={workingColour}
                     // Dragging a project into a pane worked from the old picker, so it has to work
@@ -2378,7 +2563,6 @@ ${text.trim()}`;
                         setRootDrag(r);
                         setWsPanel(false);
                       },
-                      onDropRow: () => {},
                       onEnd: () => { setRootDrag(null); setDropHint(""); },
                     }} />
                 </div>
@@ -2417,6 +2601,7 @@ ${text.trim()}`;
           <div className="px-2 py-1.5 flex items-center justify-between">
             <span className="text-[11px] font-semibold tracking-wide text-muted">EXPLORER</span>
             <div className="flex items-center gap-0.5">
+              {groups.visibilityButton}
               <button className="p-1 rounded hover:bg-panel2 text-muted hover:text-text" title="New file" onClick={newFile}><FilePlus size={14} /></button>
               <button className="p-1 rounded hover:bg-panel2 text-muted hover:text-text" title="New folder" onClick={newFolder}><FolderPlus size={14} /></button>
               <button className="p-1 rounded hover:bg-panel2 text-muted hover:text-text" title="Refresh" onClick={() => setReloadKey((k) => k + 1)}><RefreshCw size={14} /></button>
@@ -2443,31 +2628,48 @@ click to switch workspace` : "choose a workspace"}>
               <ChevronRight size={13} className="text-muted shrink-0" />
             </button>
           </div>
-          {/* Pinned workspaces — one click to switch, no dropdown (★ a workspace in the
-              picker to add it). Drag a row above/below another to reorder (ws-order). The tree
-              itself is WorkspaceTree, shared with the Workspaces panel on the activity bar. */}
-          {pinnedRows.length > 0 && (
-            <div className="px-1 mb-1 shrink-0">
-              <WorkspaceTree
-                rows={pinnedRows} activePath={activeRoot?.path} open={pinOpen} onToggle={togglePinOpen}
-                onSelect={openInPane} onContext={(r, x, y) => openRootMenu(r, x, y)}
-                statusOf={wsStatus} fanoutOf={fanoutOf}
-                quietOf={(id) => quiet[id] || 0}
-                agentOf={(id) => busyAgent[id] || ""} colourOf={workingColour}
-                drag={{
-                  path: pinDrag,
-                  onStart: (r, e) => {
-                    setPinDrag(r.path);
-                    // Two meanings for one gesture: dropped on another row it reorders the list,
-                    // dropped on a pane it opens the project there. The row drop reads component
-                    // state, the pane drop reads this payload, so neither sees the other's.
-                    e.dataTransfer.setData(ROOT_DND, r.path);
-                    e.dataTransfer.effectAllowed = "move";
-                    setRootDrag(r);
-                  },
-                  onDropRow: (from, to) => { reorderRoots(from, to); setPinDrag(null); },
-                  onEnd: () => { setPinDrag(null); setRootDrag(null); setDropHint(""); },
-                }} />
+          {/* Categories and pinned projects. Drag a project onto a category or the pinned list;
+              drag the bar under them to give the file tree more or less room. */}
+          <div ref={splitBox} className="flex flex-col flex-1 min-h-0">
+          <div ref={projectsBox} className={cls("explorer-projects min-h-0 overflow-y-auto overflow-x-hidden px-1", !showTree && "flex-1")}
+            style={showTree ? projectHeight === null ? { maxHeight: "55%" }
+              : { height: `clamp(28px, ${projectHeight}%, 100% - 60px)` } : undefined}>
+            {groups.sections((rs) => projectList(rs.map((r) => ({ r, kids: [] }))), { dragType: ROOT_DND, onMove: finishProjectDrop })}
+            <ProjectDropZone name="Pinned" color="#699dff" dragType={ROOT_DND}
+              onMove={(path, anchor, after) => {
+                const root = gitRoots.find((r) => r.path === path);
+                if (root) leaveCategory(root, true);
+                finishProjectDrop(path, anchor, after);
+              }}>
+              {(pinnedRows.length > 0 || rootDrag) && (
+                <button onClick={togglePinned} title="Show / hide the pinned folders"
+                  className="px-1 py-1 flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted/70 hover:text-text shrink-0">
+                  {showPinned ? <ChevronDown size={11} /> : <ChevronRight size={11} />} Pinned
+                  <span className="normal-case tracking-normal text-muted/50">· {pinnedRows.length}</span>
+                </button>
+              )}
+              {pinnedRows.length > 0 && showPinned && <div className="mb-1">{projectList(pinnedRows)}</div>}
+            </ProjectDropZone>
+          </div>
+          {showTree && (
+            <div role="separator" aria-orientation="horizontal" aria-label="Resize Explorer and Files"
+              tabIndex={0} title="Drag to resize Explorer and Files. Double-click to reset."
+              className="group flex items-center justify-center h-2 shrink-0 touch-none cursor-row-resize select-none focus-visible:bg-brand/20"
+              onDoubleClick={() => resizeProjects(null)}
+              onKeyDown={(e) => {
+                if (e.key === "Home") resizeProjects(null);
+                else if (e.key === "ArrowUp" || e.key === "ArrowDown")
+                  resizeProjects(projectPercent() + (e.key === "ArrowDown" ? 5 : -5));
+                else return;
+                e.preventDefault();
+              }}
+              onPointerDown={(e) => { if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId); }}
+              onPointerMove={(e) => {
+                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                const bounds = splitBox.current!.getBoundingClientRect();
+                resizeProjects(100 * (e.clientY - bounds.top - 4) / bounds.height);
+              }}>
+              <span className="h-px w-full bg-line group-hover:bg-brand group-active:bg-brand" />
             </div>
           )}
           <button onClick={toggleTree} title="Show / hide the file tree"
@@ -2509,6 +2711,7 @@ click to switch workspace` : "choose a workspace"}>
             {rootEntries.length === 0 && <div className="text-xs text-muted px-2 py-3">empty</div>}
           </div>
           )}
+          </div>
         </div>
         )}
 
@@ -2707,7 +2910,7 @@ function TreeNode({ entry, depth, onOpen, activePath, onContext, onDropImport, n
         onDragLeave={entry.is_dir ? () => setDragOver(false) : undefined}
         onDrop={entry.is_dir ? (e) => { e.preventDefault(); e.stopPropagation(); setDragOver(false); onDropImport(entry.path, e.dataTransfer); } : undefined}>
         {entry.is_dir ? (open ? <ChevronDown size={13} className="shrink-0 text-muted" /> : <ChevronRight size={13} className="shrink-0 text-muted" />) : <span className="w-[13px] shrink-0" />}
-        {entry.is_dir ? (open ? <FolderOpen size={14} className="shrink-0 text-warn" /> : <Folder size={14} className="shrink-0 text-warn" />) : <FileIcon size={14} className="shrink-0 text-muted" />}
+        {entry.is_dir ? (open ? <FolderOpen size={14} className="shrink-0 text-muted/70" /> : <Folder size={14} className="shrink-0 text-muted/70" />) : <FileIcon size={14} className="shrink-0 text-muted" />}
         <span className={cls("truncate text-[13px]", look && look.letter !== "●" && look.cls)}>{entry.name}</span>
         {look && (
           <span className={cls("ml-auto pr-1.5 shrink-0 text-[11px] font-mono", look.cls)} title={look.title}>{look.letter}</span>

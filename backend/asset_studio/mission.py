@@ -3420,6 +3420,16 @@ def project_feed(project_id: str, limit: int = 150, session: str = "", kinds: st
             pass
 
     _stamp(_prev[0], _prev[1])              # the last entry has no next pass to stamp it
+    try:
+        from . import gpt_images
+        # Each finished GPT picture goes where it was drawn, between the rows around it.
+        for row in gpt_images.events(project_id, entries):
+            i = len(events)
+            while i and float(events[i - 1].get("at") or 0) > row["at"]:
+                i -= 1
+            events.insert(i, row)
+    except Exception:
+        pass
     awaiting = _awaiting_input(entries)
     try:
         from . import cc_session

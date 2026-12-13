@@ -10,6 +10,7 @@ import { EnginePill } from "./EnginePill";
 import { CliPill } from "./CliPill";
 import { SubAgentPill } from "./SubAgentPill";
 import { NeedsYouPill } from "./NeedsYouPill";
+import { JobsPill } from "./JobsPill";
 import { cls } from "./ui";
 import RunningNow from "./RunningNow";
 
@@ -182,8 +183,8 @@ export default function StatusBar() {
         {showAgents && <SubAgentPill compact={statusSize === "compact"} />}
         {showBrowser && <BrowserPill count={stats?.headless_browsers ?? 0}
           compact={statusSize === "compact"} />}
-        {showJobs && running > 0 && (
-          <span className="text-brand">{running} job{running > 1 ? "s" : ""} running</span>
+        {showJobs && (
+          <JobsPill compact={statusSize === "compact"} meter={z.meter} text={z.text} icon={z.icon} />
         )}
         <span className="relative flex items-center">
           <button onClick={() => setEditing((v) => !v)}

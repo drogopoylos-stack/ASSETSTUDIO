@@ -641,6 +641,25 @@ def _best_by_name(root: Path, p: Path) -> "Optional[Path]":
     return hits[0].resolve()
 
 
+_HOME_DIRS = {"downloads", "desktop", "documents", "pictures", "videos", "music", "onedrive",
+              "appdata", "saved games", "3d objects"}
+
+
+def _from_user_home(p: Path) -> Optional[Path]:
+    """`Downloads/x/y.mp4` -> C:/Users/<you>/Downloads/x/y.mp4, when that exists. Only for a
+    path whose first folder is one of the user's own folders, so a project's `docs/x.md` is never
+    taken for something in the home folder."""
+    if p.is_absolute() or not p.parts:
+        return None
+    if p.parts[0].lower() not in _HOME_DIRS:
+        return None
+    try:
+        cand = (Path.home() / p).resolve()
+    except Exception:
+        return None
+    return cand if cand.exists() else None
+
+
 def _locate_for_view(path: str, prefer: str = "") -> Path:
     """Resolver for REVEAL / OPEN (viewing) — NOT for run. Viewing a file the assistant put in the
     chat is safe even when it lives OUTSIDE any project (renders, output/ dirs, temp shots, sibling

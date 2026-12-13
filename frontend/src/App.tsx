@@ -92,7 +92,7 @@ function MainApp() {
   const fullBleed = effTab === "workspace" || effTab === "chat" || effTab === "workflows" || effTab === "plans" || effTab === "video";
   return (
     <div className="h-screen flex flex-col bg-bg text-text">
-      <TopNav />
+      <TopNav showJobProgress={effTab !== "workspace"} />
       <main className={cls("flex-1 min-h-0", fullBleed ? "overflow-hidden" : "overflow-y-auto")}>
         <Suspense fallback={<PageLoading />}>
           {fullBleed ? (
