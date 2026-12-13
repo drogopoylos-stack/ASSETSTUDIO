@@ -7,7 +7,6 @@ dirs (home / Downloads / Desktop / Documents). Anything else is refused.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -28,8 +27,6 @@ _SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".next", "
 _TEXT_MAX = 1_500_000  # 1.5 MB text cap
 _IMG_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico"}
 # what <model-viewer> can actually render in the editor pane (see read_file)
-_MODEL_EXT = {".glb", ".gltf"}
-_MESH_EXT = {".obj", ".stl", ".ply", ".off"}   # converted to GLB on the fly so they're viewable
 _HTML_EXT = {".html", ".htm"}
 
 
@@ -323,17 +320,6 @@ def read_file(path: str) -> dict:
     size, mtime = st.st_size, st.st_mtime
     if ext in _IMG_EXT:
         return {"path": str(rp), "kind": "image", "size": size, "mtime": mtime}
-    # 3D before the size gate: a GLB is binary AND usually over _TEXT_MAX, so it would otherwise
-    # report "too large" / "binary" and never reach the viewer. Only the two formats
-    # <model-viewer> actually renders — .obj/.fbx/.stl stay binary rather than open to a blank box.
-    if ext in _MODEL_EXT:
-        return {"path": str(rp), "kind": "model", "size": size, "mtime": mtime}
-    # Other meshes (.obj/.stl/.ply) aren't glTF, so the viewer can't read them directly —
-    # but trimesh (already a dependency) converts them to GLB on demand, so they open in the
-    # same 3D view instead of dead-ending as "binary file". `convert` tells the UI to fetch
-    # the converted bytes from /api/workspace/model rather than the raw file.
-    if ext in _MESH_EXT:
-        return {"path": str(rp), "kind": "model", "size": size, "mtime": mtime, "convert": True}
     if size > _TEXT_MAX:
         # Still previewable when it is HTML: the preview serves the file over http and never reads
         # it into the editor, so the text cap has nothing to do with it. A big generated page was
@@ -797,12 +783,6 @@ def _find_chrome() -> str:
     else:
         cand += ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                  shutil.which("google-chrome") or "", shutil.which("chromium") or ""]
-    # A copy the Studio fetched itself, or the one the web tools' Playwright pulled: the fresh-PC path.
-    try:
-        from . import browser_install
-        cand += browser_install.local_candidates()
-    except Exception:
-        pass
     if os.name == "nt":
         # Last: Edge is Chromium and is on every Windows 10/11 PC, so the forge, the review and the
         # live link work on day one with nothing to download.
@@ -1241,28 +1221,6 @@ def remove_root(path: str) -> dict:
     cur = [x for x in (settings.get("workspace_roots") or []) if str(Path(x).resolve()) != sp]
     invalidate_roots(); settings.update({"workspace_roots": cur})
     return {"ok": True}
-
-
-def mesh_as_glb(path: str) -> Path:
-    """Convert a non-glTF mesh (.obj/.stl/.ply/.off) to GLB so the built-in 3D view can show
-    it. Cached under data/cache/mesh by path+mtime+size, so re-opening a tab is instant and a
-    re-exported file reconverts automatically."""
-    rp = _check_browse(path)
-    if rp.suffix.lower() not in _MESH_EXT:
-        raise ValueError(f"not a convertible mesh: {rp.name}")
-    st = rp.stat()
-    key = hashlib.sha1(f"{rp}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8", "ignore")).hexdigest()[:16]
-    out = DATA_DIR / "cache" / "mesh" / f"{rp.stem}-{key}.glb"
-    if out.exists():
-        return out
-    import trimesh
-    scene = trimesh.load(str(rp), force="scene")   # keeps sub-meshes + any .mtl materials
-    data = scene.export(file_type="glb")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_suffix(".part")
-    tmp.write_bytes(data)
-    fsutil.replace(tmp, out)
-    return out
 
 
 def rename_root(path: str, new_name: str) -> dict:

@@ -543,7 +543,7 @@ function PortRow({ pt }: { pt: CCPort }) {
       <Globe size={14} className={pt.project_id ? "text-ok" : "text-muted"} />
       <a href={pt.url} target="_blank" rel="noreferrer" className="font-mono text-brand hover:underline">:{pt.port}</a>
       <span className="text-xs text-muted">{pt.process}</span>
-      <span className="ml-auto chip">{pt.is_self ? "Asset Studio" : pt.project_name || "unmatched"}</span>
+      <span className="ml-auto chip">{pt.is_self ? "Asset Studio Light" : pt.project_name || "unmatched"}</span>
     </div>
   );
 }
@@ -578,7 +578,7 @@ function ProjectCard({
   const containerW = () => ref.current?.parentElement?.clientWidth || 99999;
 
   // WHICH ENGINE THIS CARD IS SHOWING. `p.id` is the bare Claude project id, but the composer below
-  // can be switched to Codex or DeepSeek, whose conversations are filed under "<engine>--<id>"
+  // can be switched to Codex, whose conversations are filed under "<engine>--<id>"
   // (Workspace.altFeedPrefix, backend mission.project_dir). The feed, the live pulse, the context
   // ring and the conversation picker all key off that id, so the card kept rendering Claude's
   // transcript while another engine was answering — and `quickAnswer` sent to Claude's session
@@ -604,7 +604,7 @@ function ProjectCard({
       // with the difference (sendPrefs.ts).
       // What this card's chat box sends — for the engine the card is SET TO, and the turn is sent
       // to that engine too (`agent`). Naming no agent sent every quick answer to Claude's session
-      // even on a card whose composer was set to Codex or DeepSeek.
+      // even on a card whose composer was set to Codex.
       const s = sendSettings(p.id, cardAgent);
       const r = await api.sessionSend(p.id, {
         message: text,
@@ -836,7 +836,7 @@ function ProjectCard({
 
           <SessionFeed id={cardFeed} rootPath={p.path} active={p.active} fast={sending} onAnswer={quickAnswer} />
           {/* `claudeOk` is Claude's own availability. Gating the whole box on it meant a card was
-              dead while Codex or DeepSeek was signed in and ready; the composer already disables
+              dead while Codex was signed in and ready; the composer already disables
               itself for an engine that is not installed. */}
           <ChatComposer projectId={p.id} rootPath={p.path} rootName={p.name} variant="card"
             disabled={cardAgent === "claude" ? !claudeOk : false} onSendingChange={setSending} />

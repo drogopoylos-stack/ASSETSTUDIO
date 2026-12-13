@@ -19,44 +19,26 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import FRONTEND_DIST, settings
 from .events import bus
-from .jobs.queue import queue
 from .models import ProgressEvent, WSEventType
-from .routers import agent, catalog, jobs, mission, providers, system
 from .routers import auth as auth_router
-from .routers import autolearn as autolearn_router
-from .routers import chat as chat_router
-from .routers import chat_models as models_router
+from .routers import mission, system
+from .routers import codex as codex_router
+from .routers import git as git_router
+from .routers import local_servers as local_servers_router
 from .routers import plans as plans_router
-from .routers import review as review_router
-from .routers import services as services_router
 from .routers import settings as settings_router
-from .routers import setup as setup_router
 from .routers import skills as skills_router
+from .routers import terminal as terminal_router
 from .routers import uploads as uploads_router
 from .routers import voice as voice_router
-from .routers import workspace as workspace_router
-from .routers import workflows as workflows_router
-from .routers import git as git_router
-from .routers import live as live_router
-from .routers import live_stream as live_stream_router
-from .routers import engine as engine_router
-from .routers import polyhaven as polyhaven_router
-from .routers import refs as refs_router
-from .routers import polypizza as polypizza_router
-from .routers import gamemodel as gamemodel_router
-from .routers import terminal as terminal_router
-from .routers import tools as tools_router
 from .routers import web as web_router
+from .routers import workflows as workflows_router
+from .routers import workspace as workspace_router
 from .routers import worktrees as worktrees_router
-from .routers import mcp as mcp_router
-from .routers import codex as codex_router
-from .routers import deepseek_creator as deepseek_creator_router
-from .routers import antigravity as antigravity_router
-from .routers import local_servers as local_servers_router
 from .routers import ws
 from .system_stats import collect
 
-app = FastAPI(title="Asset Studio", version=__version__)
+app = FastAPI(title="Asset Studio Light", version=__version__)
 
 app.add_middleware(
     CORSMiddleware,
@@ -65,19 +47,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (system.router, providers.router, jobs.router, catalog.router,
-          settings_router.router, agent.router, mission.router,
-          services_router.router, setup_router.router, skills_router.router,
-          uploads_router.router, workspace_router.router, chat_router.router,
-          workflows_router.router, auth_router.router, voice_router.router,
-          autolearn_router.router, models_router.router, models_router.bridge,
-          plans_router.router, terminal_router.router,
-          review_router.router, worktrees_router.router, git_router.router,
-          web_router.router, live_router.router, live_stream_router.router, engine_router.router,
-          tools_router.router, mcp_router.router, codex_router.router, polyhaven_router.router,
-          refs_router.router, polypizza_router.router, gamemodel_router.router,
-          deepseek_creator_router.router, antigravity_router.router, local_servers_router.router,
-          ws.router):
+for r in (system.router, settings_router.router, mission.router, skills_router.router,
+          uploads_router.router, workspace_router.router, workflows_router.router,
+          auth_router.router, voice_router.router, plans_router.router, terminal_router.router,
+          worktrees_router.router, git_router.router, web_router.router, codex_router.router,
+          local_servers_router.router, ws.router):
     app.include_router(r)
 
 
@@ -142,11 +116,10 @@ async def health():
     # `pid` IS LOad-BEARING, not diagnostics. On Windows `.venv/Scripts/python.exe` is a
     # virtualenv REDIRECTOR: it launches the real interpreter as a child and stays alive as a
     # parent. The desktop launcher spawns the redirector, so the pid it holds is the stub's —
-    # and killing that leaves the real backend running, still holding port 8777. A restart then
+    # and killing that leaves the real backend running, still holding port 8778. A restart then
     # looked successful (health answered, because the survivor answered it) while changing
     # nothing at all. The supervisor reads this to kill the process that is really serving.
-    return {"ok": True, "version": __version__, "active_jobs": len(queue.active()),
-            "pid": os.getpid()}
+    return {"ok": True, "version": __version__, "edition": "light", "pid": os.getpid()}
 
 
 async def _stats_broadcaster():
@@ -166,22 +139,6 @@ async def _stats_broadcaster():
         except Exception:
             pass
         await asyncio.sleep(2.0)
-
-
-async def _availability_warmer():
-    """Keep provider availability cached & current (local model servers may come
-    up after launch). Runs the parallel checks off the event loop."""
-    from .providers import registry
-
-    loop = asyncio.get_running_loop()
-    while True:
-        try:
-            await loop.run_in_executor(None, registry.warm_availability)
-        except Exception:
-            pass
-        # UI open → keep availability snappy; nobody watching → a slow heartbeat is
-        # plenty (REST calls still get the cached result on demand).
-        await asyncio.sleep(25.0 if bus.subscriber_count() > 0 else 120.0)
 
 
 async def _warm_up() -> None:
@@ -215,22 +172,6 @@ async def _warm_up() -> None:
         await step("workspace list", _ws.roots)
     except Exception:
         pass
-    # File any generated 3D model still sitting in a job folder onto its library shelf
-    # (library.py). Nothing to do after the first run; the job queue files new ones itself.
-    try:
-        from . import library as _lib
-        await step("model library", _lib.backfill)
-    except Exception:
-        pass
-    # Reclaim what a previous backend left behind: a headless review browser nobody will ever
-    # close again, and its profile directory. Measured here at 4 browsers holding 2.3 GB and 4
-    # profile directories, from restarts across one afternoon. Early, and in any case before
-    # anything in the UI has had time to ask for a review — the sweep skips a live browser.
-    try:
-        from . import review as _review
-        await step("review browser sweep", _review.sweep_leftovers)
-    except Exception:
-        pass
     # If Graphify is on, make sure it's actually installed so the graph is ready to build —
     # covers the fresh-PC case where setup's pipx install silently failed.
     try:
@@ -246,14 +187,6 @@ async def _warm_up() -> None:
         if settings.get("cc_web_tools", True):
             from . import web_tools
             await step("web tools install check", web_tools.ensure_installed)
-    except Exception:
-        pass
-    # A headless browser for the forge, the review and the live link. Nothing happens on a PC that
-    # has Chrome or Edge; on one with neither, a Chrome for Testing is fetched in the background.
-    try:
-        if settings.get("cc_forge", True) or settings.get("cc_live") or settings.get("cc_review"):
-            from . import browser_install
-            await step("browser install check", browser_install.ensure_installed)
     except Exception:
         pass
     # The first run on a new PC: no Claude Code project yet and no folder opened — open theirs.
@@ -275,14 +208,6 @@ async def _warm_up() -> None:
         await step("voice worker reap", voice.reap_orphans)
     except Exception:
         pass
-    # Zero-token auto-learn: reap leftover distiller workers, then start the loop. The loop gates
-    # itself on the cc_autolearn toggle every tick — OFF costs one settings read per 20s.
-    try:
-        from . import autolearn
-        await step("autolearn reap", autolearn.reap_orphans)
-        autolearn.start_loop()
-    except Exception:
-        pass
     # Sweep stray automation-browser windows (headless:false test scripts) off the main screen.
     try:
         if settings.get("sweep_browser_windows", True):
@@ -295,14 +220,6 @@ async def _warm_up() -> None:
     try:
         from . import graph_watch
         graph_watch.start()
-    except Exception:
-        pass
-    # Mark jobs left 'running'/'queued' by a previous process as failed.
-    try:
-        from . import db
-        fixed = db.reconcile_orphans({j.id for j in queue.active()})
-        if fixed:
-            print(f"[warmup] reconciled {fixed} orphaned job(s) from a previous run")
     except Exception:
         pass
     # Repair the cost ledgers once, after the streaming running-total bug. `cc_session` banks a
@@ -365,14 +282,6 @@ async def _startup():
         _cc.start_btw_sweeper()
     except Exception:
         pass
-    # Bring the idle GPU-memory reaper up NOW, not on the first job. It was reachable only through
-    # the job queue's lazy import, so a Studio that started and sat idle never ran its startup
-    # sweep — and that sweep is the only thing that reclaims a ComfyUI left loaded by the PREVIOUS
-    # session (a job that ran before a restart is invisible to this process's `_dirty`).
-    try:
-        from . import gpu_memory  # noqa: F401 - importing it is what starts the thread
-    except Exception:
-        pass
     # REMOTE: if the switch was left on, the phone keeps getting the turns and the replies keep
     # reaching the right agent across a restart of the backend. Primary backend only - two
     # watchers on one channel would send everything twice (see the SECONDARY return above).
@@ -388,26 +297,14 @@ async def _startup():
         skill_sync.start_background()
     except Exception:
         pass
-    await queue.start()
     app.state._stats_task = asyncio.create_task(_stats_broadcaster())
-    app.state._avail_task = asyncio.create_task(_availability_warmer())
     app.state._warm_task = asyncio.create_task(_warm_up())
     print(f"[startup] serving after {time.perf_counter() - boot:.2f}s")
 
 
 @app.on_event("shutdown")
 async def _shutdown():
-    try:
-        from . import deepseek_session
-        deepseek_session.shutdown()
-    except Exception:
-        pass
-    try:
-        from . import antigravity_session
-        antigravity_session.shutdown()
-    except Exception:
-        pass
-    for attr in ("_stats_task", "_avail_task", "_warm_task"):
+    for attr in ("_stats_task", "_warm_task"):
         task = getattr(app.state, attr, None)
         if task:
             task.cancel()
@@ -420,20 +317,8 @@ async def _shutdown():
     except Exception:
         pass
     if SECONDARY:
-        # Its own browser only — the managed services, the sessions and the voice worker all
-        # belong to the primary backend. See SECONDARY.
-        try:
-            from . import review as _review
-            _review.shutdown()
-        except Exception:
-            pass
         print("[shutdown] SECONDARY backend — shared state left alone")
         return
-    try:
-        from .services import manager
-        manager.stop_all_managed()
-    except Exception:
-        pass
     try:
         from . import cc_session
         if _may_close_sessions():
@@ -450,7 +335,6 @@ async def _shutdown():
         voice.shutdown()  # stop the Whisper worker if it's running
     except Exception:
         pass
-    await queue.stop()
 
 
 # Serve the built SPA with client-side-routing fallback: deep URLs like
@@ -522,7 +406,7 @@ def main():
 
     # env overrides let the desktop launcher flip LAN access on/off without editing settings
     host = os.environ.get("ASSET_STUDIO_HOST") or settings.get("host", "127.0.0.1")
-    port = int(os.environ.get("ASSET_STUDIO_PORT") or settings.get("port", 8777))
+    port = int(os.environ.get("ASSET_STUDIO_PORT") or settings.get("port", 8778))
     _wait_for_port(host, port)
 
     # A SECOND BACKEND MUST NOT TRY, AND MUST NOT DO ANYTHING ON ITS WAY OUT.

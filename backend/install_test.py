@@ -69,7 +69,7 @@ check("...and ~/.claude.json stays the registry until the folder holds its own",
 (TMP / "cc" / ".claude.json").write_text("{}", encoding="utf-8")
 check("...then the folder's own .claude.json is read", config.claude_json() == TMP / "cc" / ".claude.json")
 os.environ.pop("CLAUDE_CONFIG_DIR", None)
-for rel in ("backend/asset_studio/autolearn.py", "backend/asset_studio/claude_auth.py",
+for rel in ("backend/asset_studio/claude_auth.py",
             "backend/asset_studio/usage.py", "backend/asset_studio/workspace.py"):
     t = read(rel)
     check("%s no longer assumes ~/.claude" % rel.split("/")[-1],
@@ -292,15 +292,12 @@ check("...and puts ~/.local/bin on PATH, as that installer asks", 'Join-Path $en
 check("the user PATH is written raw and stays REG_EXPAND_SZ",
       "DoNotExpandEnvironmentNames" in sp and "RegistryValueKind]::ExpandString" in sp
       and '[Environment]::SetEnvironmentVariable("Path"' not in sp)
-check("setup installs the web tools and checks the Engine's browser",
-      "web_tools as w" in sp and "browser_install.ensure_installed" in sp)
+check("setup installs the web tools", "web_tools as w" in sp)
 check("setup writes the /graphify skill and a graphify command", "ensure_skill()" in sp and '"graphify.exe"' in sp)
-check("setup installs gltf-transform, which opens a game's compressed models",
-      "npm install -g \"@gltf-transform/cli\"" in sp and "npm config get prefix" in sp)
 check("setup takes the bundled runtime and installs offline",
       all(x in sp for x in ("-PythonExe", "-Wheelhouse", "-SkipUiBuild", "--no-index", "runtime\\python\\python.exe")))
 check("every setup run leaves a log", "Start-Transcript" in sp and "data\\logs" in sp)
-check("setup still copies the bundled skills into the Claude folder", ".claude\\skills" in sp and "CLAUDE_CONFIG_DIR" in sp)
+check("setup still copies the bundled skills into the Claude folder", "asset_studio.skill_sync sync" in sp and "CLAUDE_CONFIG_DIR" in sp)
 pr = read("studio-procs.ps1")
 check("the stop/restart scripts share one own-copy rule",
       all(". (Join-Path" in read(f) and "Get-StudioProcesses" in read(f)
@@ -308,7 +305,7 @@ check("the stop/restart scripts share one own-copy rule",
 check("...and a backend-only restart leaves the session keepers alone",
       '$needle = "asset_studio.main"' in pr and "Get-StudioProcesses $PSScriptRoot -BackendOnly" in read("restart-backend.ps1"))
 
-iss = read("installer/AssetStudio.iss")
+iss = read("installer/AssetStudioLight.iss")
 check("the installer needs no administrator (the app writes data\\ beside itself)",
       "PrivilegesRequired=lowest" in iss and "{localappdata}\\Programs\\Asset Studio" in iss)
 check("it runs setup offline with the UI it ships, and reports a failure with the log",
@@ -328,7 +325,7 @@ if _iscc:
     (_st / "frontend" / "electron").mkdir(parents=True)
     shutil.copy2(ROOT / "frontend" / "electron" / "icon.ico", _st / "frontend" / "electron" / "icon.ico")
     _r = subprocess.run([str(_iscc), "/O-", "/Q", "/DStageDir=" + str(_st), "/DAppVersion=0.0.1",
-                         str(ROOT / "installer" / "AssetStudio.iss")], capture_output=True, text=True, timeout=180)
+                         str(ROOT / "installer" / "AssetStudioLight.iss")], capture_output=True, text=True, timeout=180)
     check("Inno Setup compiles the installer script", _r.returncode == 0, (_r.stdout + _r.stderr)[-500:])
 else:
     print("  SKIP  Inno Setup is not installed here: the installer script is not compiled")

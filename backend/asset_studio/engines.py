@@ -199,96 +199,9 @@ class _Codex(Engine):
         return codex_app.subagent_detail(project_id, agent_id, limit)
 
 
-class _DeepSeek(Engine):
-    id, name, prefix = "deepseek-harness", "DeepSeek", "deepseek-harness--"
-    # It writes a Claude-format transcript (so the shared readers work), but the user row is
-    # written at send time and nothing else lands until the model answers: only the runtime knows.
-    reports_working = True
-
-    def start_turn(self, project_id: str, message: str, **opts) -> dict:
-        from . import deepseek_session
-        return deepseek_session.send(project_id, message, model=opts.get("model", "default"),
-                                     permission_mode=opts.get("permission_mode", "full"),
-                                     images=opts.get("images"), effort=opts.get("effort", "default"),
-                                     new_session=bool(opts.get("new_session")),
-                                     session=opts.get("session", ""), path=opts.get("path", ""))
-
-    def is_sending(self, project_id: str) -> bool:
-        from . import deepseek_session
-        return deepseek_session.is_sending(project_id)
-
-    def cancel(self, project_id: str) -> dict:
-        from . import deepseek_session
-        return deepseek_session.cancel(project_id)
-
-    def live_state(self, project_id: str) -> dict:
-        from . import deepseek_session
-        return deepseek_session.live_state(project_id)
-
-    def live_rows(self) -> list[tuple[str, bool, int]]:
-        # THE COUNT, NOT A ZERO. DeepSeek writes a Claude-format transcript, so its subagents are
-        # on disk exactly like Claude's — but this reported 0 for every conversation, so a DeepSeek
-        # fan-out was never added to `running_agents` and the rail, the bar and the agents panel
-        # all said nothing was delegated while it worked. One mtime scan per live conversation.
-        from . import deepseek_session, subagents
-        out: list[tuple[str, bool, int]] = []
-        for b, busy in deepseek_session.live_rows():
-            try:
-                n = len(subagents.working(self.feed_id(b)))
-            except Exception:
-                n = 0
-            out.append((b, bool(busy), n))
-        return out
-
-    def reset(self, project_id: str) -> None:
-        from . import deepseek_session
-        deepseek_session.reset(project_id)
-
-    def skill_roots(self, project_id: str) -> list:
-        from . import skills
-        return skills._dsh_roots(project_id)
-
-
-class _Antigravity(Engine):
-    """Google Antigravity CLI (`agy`): one headless process per turn, resumed by agy's own
-    conversation id, writing the same Claude-format transcript DeepSeek writes."""
-    id, name, prefix = "antigravity", "Antigravity", "antigravity--"
-    reports_working = True
-
-    def start_turn(self, project_id: str, message: str, **opts) -> dict:
-        from . import antigravity_session
-        return antigravity_session.send(project_id, message, model=opts.get("model", "default"),
-                                        permission_mode=opts.get("permission_mode", "full"),
-                                        images=opts.get("images"), effort=opts.get("effort", "default"),
-                                        new_session=bool(opts.get("new_session")),
-                                        session=opts.get("session", ""), path=opts.get("path", ""))
-
-    def is_sending(self, project_id: str) -> bool:
-        from . import antigravity_session
-        return antigravity_session.is_sending(project_id)
-
-    def cancel(self, project_id: str) -> dict:
-        from . import antigravity_session
-        return antigravity_session.cancel(project_id)
-
-    def live_state(self, project_id: str) -> dict:
-        from . import antigravity_session
-        return antigravity_session.live_state(project_id)
-
-    def live_rows(self) -> list[tuple[str, bool, int]]:
-        from . import antigravity_session
-        return [(b, bool(busy), 0) for b, busy in antigravity_session.live_rows()]
-
-    def reset(self, project_id: str) -> None:
-        from . import antigravity_session
-        antigravity_session.reset(project_id)
-
-
 CLAUDE = _Claude()
 CODEX = _Codex()
-DEEPSEEK = _DeepSeek()
-ANTIGRAVITY = _Antigravity()
-ALL: tuple[Engine, ...] = (CLAUDE, CODEX, DEEPSEEK, ANTIGRAVITY)
+ALL: tuple[Engine, ...] = (CLAUDE, CODEX)
 # The engines with a prefix of their own, longest prefix first so no prefix can swallow another.
 _PREFIXED: tuple[Engine, ...] = tuple(sorted((e for e in ALL if e.prefix), key=lambda e: -len(e.prefix)))
 

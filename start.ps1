@@ -1,5 +1,5 @@
-# Asset Studio - launch backend + frontend (Electron dev).
-# Backend starts in its own window on :8777; Vite + Electron run here.
+# Asset Studio Light - launch backend + frontend (Electron dev).
+# Backend starts in its own window on :8778; Vite + Electron run here.
 param([switch]$NoElectron)
 
 $ErrorActionPreference = "Stop"
@@ -26,13 +26,13 @@ if ($old.Count -gt 0) {
     Start-Sleep -Milliseconds 800
 }
 
-Write-Host "Starting backend on http://127.0.0.1:8777 ..." -ForegroundColor Cyan
+Write-Host "Starting backend on http://127.0.0.1:8778 ..." -ForegroundColor Cyan
 Start-Process -FilePath $venvPy -ArgumentList "-m", "asset_studio.main" -WorkingDirectory $backend
 
 # wait for health
 $ok = $false
 for ($i = 0; $i -lt 40; $i++) {
-    try { Invoke-RestMethod "http://127.0.0.1:8777/api/health" -TimeoutSec 1 | Out-Null; $ok = $true; break }
+    try { Invoke-RestMethod "http://127.0.0.1:8778/api/health" -TimeoutSec 1 | Out-Null; $ok = $true; break }
     catch { Start-Sleep -Milliseconds 500 }
 }
 if ($ok) { Write-Host "Backend is up." -ForegroundColor Green }

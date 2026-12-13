@@ -46,19 +46,6 @@ def _key(*names: str) -> str:
     return ""
 
 
-def _deepseek_key() -> str:
-    from . import deepseek_session
-    return (deepseek_session.api_key() or "").strip()
-
-
-def _kimi_key() -> str:
-    return _key("moonshot", "chat:moonshot", "chat:kimi")
-
-
-def _openrouter_key() -> str:
-    return _key("chat:openrouter")
-
-
 # ---------------------------------------------------------------------------
 # the list the picker shows
 # ---------------------------------------------------------------------------
@@ -67,15 +54,6 @@ ACCOUNTS: list[dict] = [
      "hint": "Claude Code subscription: 5h session and weekly limits."},
     {"id": "codex", "name": "Codex (ChatGPT)", "kind": "plan", "connect": "codex",
      "hint": "Codex signed in with ChatGPT: 5h and weekly limits. An API-key sign-in has no limits to show."},
-    {"id": "deepseek", "name": "DeepSeek", "kind": "balance", "connect": "key", "key": "deepseek",
-     "key_url": "https://platform.deepseek.com/api_keys",
-     "hint": "DeepSeek API key: the money left on the account."},
-    {"id": "kimi", "name": "Kimi (Moonshot)", "kind": "balance", "connect": "key", "key": "moonshot",
-     "key_url": "https://platform.moonshot.ai/console/api-keys",
-     "hint": "Moonshot / Kimi API key: the money left on the account."},
-    {"id": "openrouter", "name": "OpenRouter", "kind": "balance", "connect": "key", "key": "chat:openrouter",
-     "key_url": "https://openrouter.ai/keys",
-     "hint": "OpenRouter API key: the credit left on the key."},
 ]
 _BY_ID = {a["id"]: a for a in ACCOUNTS}
 
@@ -109,12 +87,6 @@ def _connected(acc_id: str) -> bool:
         except Exception:
             return False
         return bool(a and a.get("signed_in"))
-    if acc_id == "deepseek":
-        return bool(_deepseek_key())
-    if acc_id == "kimi":
-        return bool(_kimi_key())
-    if acc_id == "openrouter":
-        return bool(_openrouter_key())
     return False
 
 
@@ -246,99 +218,8 @@ def _codex() -> dict:
             "stale": False, "source": "app-server", "generated_at": now}
 
 
-# --- DeepSeek ---------------------------------------------------------------
-def _deepseek() -> dict:
-    key = _deepseek_key()
-    if not key:
-        return _missing("deepseek", "Add a DeepSeek API key to see the balance.", connect=True)
-    from . import deepseek_session
-    if deepseek_session.route()["via"] == "river":
-        return _river()
-    r = httpx.get("https://api.deepseek.com/user/balance",
-                  headers={**_UA, "Authorization": f"Bearer {key}"}, timeout=12)
-    if r.status_code != 200:
-        return _missing("deepseek", _http_error(r, "DeepSeek"), connect=r.status_code in (401, 403))
-    d = r.json() or {}
-    infos = d.get("balance_infos") or []
-    info = next((i for i in infos if i.get("currency") == "USD"), infos[0] if infos else {})
-    amount = _num(info.get("total_balance")) or 0.0
-    cur = info.get("currency") or "USD"
-    detail = f"granted {info.get('granted_balance', '0')} · topped up {info.get('topped_up_balance', '0')} {cur}"
-    return _balance("deepseek", "DeepSeek API", amount, cur, detail=detail, ok=bool(d.get("is_available", True)))
-
-
-def _river() -> dict:
-    """A RIVER.AI key has no balance to read: the inference API answers every unknown path with an
-    empty gRPC UNIMPLEMENTED, and the Console API takes only a browser (WorkOS) login, not the key
-    (both checked 2026-10-24; the docs say "402: check your Console balance"). So the bar shows what
-    the Studio itself has spent through RIVER, priced at RIVER's published rates (pricing._RIVER),
-    and points at the Console for what is left."""
-    from . import spend, pricing
-    used = sum(float(v or 0) for m, v in (spend.totals().get("by_model") or {}).items()
-               if m.lower().startswith("deepseek-ai/") or m.split("[")[0].strip().lower() in pricing._RIVER)
-    return {**_balance("deepseek", "RIVER.AI (DeepSeek)", 0.0, "USD", used=used,
-                       detail="spent through the Studio · balance at console.river.ai"),
-            "balance_unknown": True}
-
-
-# --- Kimi (Moonshot) ---------------------------------------------------------
-def _kimi() -> dict:
-    key = _kimi_key()
-    if not key:
-        return _missing("kimi", "Add a Moonshot / Kimi API key to see the balance.", connect=True)
-    # The Kimi agent talks to the international platform (USD). A key from the China platform
-    # (CNY) is refused there, so that host is the second try.
-    last: Optional[httpx.Response] = None
-    for host, cur in (("https://api.moonshot.ai", "USD"), ("https://api.moonshot.cn", "CNY")):
-        r = httpx.get(f"{host}/v1/users/me/balance",
-                      headers={**_UA, "Authorization": f"Bearer {key}"}, timeout=12)
-        last = r
-        if r.status_code == 200:
-            d = (r.json() or {}).get("data") or {}
-            amount = _num(d.get("available_balance")) or 0.0
-            detail = f"cash {d.get('cash_balance', 0)} · voucher {d.get('voucher_balance', 0)} {cur}"
-            return _balance("kimi", "Kimi API", amount, cur, detail=detail, ok=amount > 0)
-        if r.status_code not in (401, 403):
-            break
-    assert last is not None
-    return _missing("kimi", _http_error(last, "Moonshot"), connect=last.status_code in (401, 403))
-
-
-# --- OpenRouter ---------------------------------------------------------------
-def _openrouter() -> dict:
-    key = _openrouter_key()
-    if not key:
-        return _missing("openrouter", "Add an OpenRouter API key to see the credit.", connect=True)
-    h = {**_UA, "Authorization": f"Bearer {key}"}
-    r = httpx.get("https://openrouter.ai/api/v1/key", headers=h, timeout=12)
-    if r.status_code != 200:
-        return _missing("openrouter", _http_error(r, "OpenRouter"), connect=r.status_code in (401, 403))
-    d = (r.json() or {}).get("data") or {}
-    used = _num(d.get("usage"))
-    limit = _num(d.get("limit"))
-    left = _num(d.get("limit_remaining"))
-    if left is not None:
-        return _balance("openrouter", "OpenRouter", left, "USD", limit=limit, used=used,
-                        detail=f"limit on this key: ${limit:.2f}" if limit is not None else "")
-    # No limit on the key: the account credit is the useful number. /credits needs a
-    # management key, so a normal key falls through to "used" only.
-    c = httpx.get("https://openrouter.ai/api/v1/credits", headers=h, timeout=12)
-    if c.status_code == 200:
-        cd = (c.json() or {}).get("data") or {}
-        total, spent = _num(cd.get("total_credits")), _num(cd.get("total_usage"))
-        if total is not None and spent is not None:
-            return _balance("openrouter", "OpenRouter", total - spent, "USD", limit=total, used=spent,
-                            detail="account credit")
-    return {**_balance("openrouter", "OpenRouter", 0.0, "USD", used=used,
-                       detail="This key has no credit limit. Set a limit on the key at openrouter.ai/keys to see what is left."),
-            "balance_unknown": True}
-
-
 _FETCH: dict[str, tuple[str, Callable[[], dict]]] = {
     "codex": ("codex", _codex),
-    "deepseek": ("balance", _deepseek),
-    "kimi": ("balance", _kimi),
-    "openrouter": ("balance", _openrouter),
 }
 
 

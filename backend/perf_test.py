@@ -4,8 +4,7 @@
 These caches exist because the UI was measured (2026-09-20) waiting on work the backend had
 already done: a rescan of 52 project folders behind `/workspace/tree` (662 ms) and
 `/workspace/changes` (680 ms), a PATH search behind `/mission/agents` (796 ms), a re-read of a
-386 MB transcript behind `/context` (1,343 ms), a glob of every forge record behind
-`/engine/state` (316-552 ms).
+386 MB transcript behind `/context` (1,343 ms).
 
 A cache that answers wrongly would be worse than the wait, so every claim is checked here:
 
@@ -15,7 +14,6 @@ A cache that answers wrongly would be worse than the wait, so every claim is che
     truncated, or truncated AND regrown with different content (an edit-message rewind)
   * a half-written last line is not counted until it is complete
   * the project index finds a project, and `fresh=True` sees one that appeared a moment ago
-  * the forge-record list notices a new record
 
 Run:  backend/.venv/Scripts/python.exe backend/perf_test.py
 """
@@ -312,25 +310,6 @@ finally:
     mission._IDX_ALL.drop()
     mission._IDX_ONE.drop()
 
-
-# --- the forge-record list ---------------------------------------------------------------------
-from asset_studio import engine                      # noqa: E402
-
-live_dir = TMP / "live"
-(live_dir / "proj-1").mkdir(parents=True)
-(live_dir / "proj-1" / "forge-1.json").write_text("{}", encoding="utf-8")
-real_live = engine._LIVE_DIR
-try:
-    engine._LIVE_DIR = live_dir                       # type: ignore[assignment]
-    engine._RECORDS_MEMO.drop()
-    ok("the record list finds one record", len(engine._forge_records()) == 1)
-    time.sleep(0.02)
-    (live_dir / "proj-1" / "forge-2.json").write_text("{}", encoding="utf-8")
-    ok("...and notices a new record in a folder it already listed",
-       len(engine._forge_records()) == 2, len(engine._forge_records()))
-finally:
-    engine._LIVE_DIR = real_live                      # type: ignore[assignment]
-    engine._RECORDS_MEMO.drop()
 
 shutil.rmtree(TMP, ignore_errors=True)
 

@@ -19,7 +19,7 @@ import { cls, pollWhileVisible, timeAgo } from "./ui";
 // appearing IS the signal.
 //
 // Two switches, and they mean different things. The bar's own item list decides whether this is
-// one of the readings you want on screen; Settings → Studio engine → "Who needs you" decides
+// one of the readings you want on screen; Settings → General → "Who needs you" decides
 // whether the feature exists at all, and turning it off stops the poll as well.
 
 type Attention = Awaited<ReturnType<typeof api.missionAttention>>;
@@ -90,7 +90,7 @@ export function NeedsYouPill({ compact }: { compact?: boolean }) {
             <div className="mt-1.5 pt-1.5 border-t border-line px-1 text-[10px] text-muted/70 flex gap-2">
               <span className="tabular-nums">{c.idle} quiet</span>
               {c.agents > 0 && <span className="tabular-nums">{c.agents} subagent{c.agents === 1 ? "" : "s"}</span>}
-              <span className="ml-auto">Settings → Studio engine → Who needs you</span>
+              <span className="ml-auto">Settings → General → Who needs you</span>
             </div>
           </div>
         </>

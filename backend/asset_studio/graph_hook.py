@@ -184,11 +184,11 @@ def _settings_port() -> tuple[str, int, bool]:
         data = json.loads((Path(__file__).resolve().parents[2] / "data" / "settings.json")
                           .read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return "127.0.0.1", 8777, True
+        return "127.0.0.1", 8778, True
     host = str(data.get("host") or "127.0.0.1")
     if host in ("0.0.0.0", "::"):
         host = "127.0.0.1"
-    return host, int(data.get("port") or 8777), bool(data.get("cc_graphify", True))
+    return host, int(data.get("port") or 8778), bool(data.get("cc_graphify", True))
 
 
 def _deny_reading_the_graph(payload: dict, host: str, port: int) -> int:

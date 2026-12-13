@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   AppWindow,
-  Box,
   Check,
   ChevronDown,
   ChevronRight,
@@ -11,7 +10,6 @@ import {
   ClipboardPaste,
   Code2,
   Copy,
-  Crosshair,
   ExternalLink,
   Eye,
   File as FileIcon,
@@ -48,10 +46,9 @@ import {
 import { api } from "../api/client";
 import { useStore } from "../store/useStore";
 import type { Checkpoint, CheckpointChange, EngineFeed, EntryInfo, FileResult, RunningAgent, Session, Skill, TreeEntry, WorkspaceRoot } from "../types";
-import { cls, humanBytes, pollWhileVisible, timeAgo, useSetting } from "../components/ui";
+import { cls, humanBytes, pollWhileVisible, timeAgo } from "../components/ui";
 import { folderAgent, paneAgent, writePaneAgent, sendSettings } from "../components/sendPrefs";
 import { WorktreeDialog } from "../components/WorktreeDialog";
-import { NewGameButton } from "../components/NewGameDialog";
 
 // Loaded on demand, not with the page.
 //
@@ -65,7 +62,6 @@ const CodeEditor = lazy(() => import("../components/CodeEditor").then((m) => ({ 
 // then replaces it with the fresh listing. Paths are absolute, so two projects cannot collide.
 const lastTree = new Map<string, TreeEntry[]>();
 const LAST_TREE_KEEP = 8;
-const ModelViewer = lazy(() => import("../components/ModelViewer"));
 const AgentTerminal = lazy(() => import("../components/AgentTerminal"));
 
 /** A quiet placeholder while one of those arrives — a spinner here would read as "something is
@@ -95,7 +91,6 @@ const ENTER = String.fromCharCode(13);
 type SessMode = { type: "live" } | { type: "session"; id: string } | { type: "new" };
 
 import { DiffView, SessionFeed } from "../components/SessionFeed";
-import { LivePick } from "../components/LivePick";
 import { UsageLimitsBar } from "../components/UsageBar";
 import { ContextMeter } from "../components/ContextMeter";
 import { ChatComposer } from "../components/ChatComposer";
@@ -105,7 +100,7 @@ import { SpeedMeter } from "../components/SpeedMeter";
 
 
 
-interface OpenTab { path: string; name: string; kind: FileResult["kind"] | "prompts" | "checkpoints" | "skills" | "todos" | "inspect"; text: string; dirty: boolean; mtime: number; diskChanged?: boolean; previewable?: boolean; convert?: boolean; }
+interface OpenTab { path: string; name: string; kind: FileResult["kind"] | "prompts" | "checkpoints" | "skills" | "todos"; text: string; dirty: boolean; mtime: number; diskChanged?: boolean; previewable?: boolean; }
 
 /** The next shape up. Used when a file needs somewhere to go and every pane on screen is an
  *  agent: grow the room rather than close somebody's conversation to make space. */
@@ -122,7 +117,6 @@ const PROMPTS_TAB = "__prompts__";
 const CKPT_TAB = "__checkpoints__";
 const SKILLS_TAB = "__skills__";
 const TODOS_TAB = "__todos__";
-const INSPECT_TAB = "__inspect__";
 
 // apply the user's saved workspace order + hidden list (drag-to-reorder / removed projects)
 const wsNorm = (s: string) => (s || "").replace(/\\/g, "/").toLowerCase();
@@ -135,16 +129,10 @@ function applyRootPrefs(list: WorkspaceRoot[]): WorkspaceRoot[] {
   return visible.slice().sort((a, b) => idx(a.path) - idx(b.path));
 }
 
-// Chat agents that are the SAME Claude Code engine pointed at another vendor's endpoint. Each gets
-// its own session universe, addressed by an "<id>--" project-id prefix (mission.alt_homes() on the
-// backend). Built-ins are listed here; providers added in Settings → Models are learned from
-// /api/mission/agents, so a new one works the moment it is saved — no code change.
-// Codex keeps its conversation in its own app-server, filed under "codex--<folder>" the same way
+// Codex keeps its conversation in its own app-server, filed under "codex--<folder>"
 // (backend codex_app.py), so the feed, live stream, context meter and phases look it up there.
-const BUILTIN_ALT_AGENTS = ["kimi", "qwen", "codex", "deepseek-harness", "antigravity"];
-
-function altFeedPrefix(agentId: string, customIds: string[]): string {
-  return (BUILTIN_ALT_AGENTS.includes(agentId) || customIds.includes(agentId)) ? `${agentId}--` : "";
+function altFeedPrefix(agentId: string): string {
+  return agentId === "codex" ? `${agentId}--` : "";
 }
 
 export default function Workspace() {
@@ -255,8 +243,8 @@ export default function Workspace() {
   const toggleExplorer = () => setShowExplorer((v) => { const n = !v; try { localStorage.setItem("ws-explorer", n ? "1" : "0"); } catch { /* ignore */ } return n; });
   const [pinned, setPinned] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("ws-pinned") || "[]"); } catch { return []; } });
   const [pinDrag, setPinDrag] = useState<string | null>(null);   // quick-list drag-reorder source
-  // Which engine the chat is set to (claude / kimi / …). Kimi is a full parallel Claude-Code
-  // universe — its feed/live/context use a "kimi--" prefixed project id.
+  // Which engine the chat is set to (claude / codex). A Codex conversation is filed under a
+  // "codex--" prefixed project id, so its feed/live/context use that id.
   //
   // Resolved PER PROJECT, in the same order the composer already uses: the folder's own pin
   // first, the global key second. One value for the window was fine while the window held one
@@ -274,23 +262,13 @@ export default function Workspace() {
     paneId ? paneAgent(paneId, pid) : folderAgent(pid)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [agentTick]);
-  // Alternate engines live in their own Claude-Code session universe behind an "<engine>--" id
-  // prefix, so the feed/context/live lookups must use the prefixed id — that's what makes their
-  // messages render here exactly like Claude's.
-  const [customAgents, setCustomAgents] = useState<string[]>([]);
-  useEffect(() => {
-    api.missionAgents().then((r) => setCustomAgents(r.agents.filter((a) => a.custom).map((a) => a.id)))
-      .catch(() => {});
-    // agentTick, not one agent name: the list has to be right for EVERY pane, and any pane
-    // changing its engine is a reason to have it.
-  }, [agentTick]);
   // A CLI that draws its own full-screen interface is stored as "term:<id>". The prefix is
   // deliberate: those ids are not in AGENTS, so without it every lookup keyed on the agent
   // name would quietly return null and the chat would try to send to something that cannot
   // receive. With it, the branch below is the only place that has to know.
   const termOf = (pid: string, paneId = "") => { const a = agentOf(pid, paneId); return a.startsWith("term:") ? a.slice(5) : ""; };
   const feedOf = (root: WorkspaceRoot | null, paneId = "") =>
-    root ? altFeedPrefix(agentOf(root.id, paneId), customAgents) + root.id : "";
+    root ? altFeedPrefix(agentOf(root.id, paneId)) + root.id : "";
   const backToChat = (root: WorkspaceRoot | null, paneId: string) => {
     if (root?.id) writePaneAgent(paneId, root.id, "claude");
     window.dispatchEvent(new Event("cc-agent"));
@@ -301,15 +279,12 @@ export default function Workspace() {
   // The pane whose project the rail's buttons act on: the focused one, else the first chat pane.
   const focusedChatPane = focusPane || layout.panes.find((p) => p.kind === "chat")?.id || "";
   const feedId = feedOf(activeRoot, focusedChatPane);
-  // The Inspect button is hidden rather than left to fail: the endpoint behind it refuses when
-  // the switch is off, and a button whose only answer is a refusal is worse than no button.
-  const pickOn = useSetting("live_pick", true);
   // The bottom bar is global and the subagents are not, so tell it which project is in front.
   const setActiveProject = useStore((st) => st.setActiveProject);
   useEffect(() => { setActiveProject(feedId); }, [feedId, setActiveProject]);
   // keep the Phases badge live while the agent works (same visibility-gated poll the context meter
   // uses). `feedId` carries the engine, and the backend reads a phase list from whichever engine's
-  // transcript it names — Claude's TodoWrite/TaskCreate, DeepSeek's `todo_write`, Codex's plan.
+  // transcript it names — Claude's TodoWrite/TaskCreate or Codex's plan.
   useEffect(() => {
     if (!feedId) { setTodoCount(null); return; }
     let alive = true;
@@ -358,8 +333,8 @@ export default function Workspace() {
   const [wsPanel, setWsPanel] = useState(false);
   const [wsQuery, setWsQuery] = useState("");
   const [agentColour, setAgentColour] = useState<Record<string, string>>({});
-  // What to call each engine in a panel's own words ("Claude Code", "Codex", "DeepSeek Harness").
-  // The panels used to say "Claude" in their copy whatever was selected, which on a DeepSeek pane
+  // What to call each engine in a panel's own words ("Claude Code", "Codex").
+  // The panels used to say "Claude" in their copy whatever was selected, which on a Codex pane
   // is not a cosmetic slip: it is the panel telling you it is showing somebody else's work.
   const [agentName, setAgentName] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -374,7 +349,7 @@ export default function Workspace() {
     agentName[id || ""] || (id === "claude" || !id ? "Claude Code" : id);
   // WHICH ENGINE THE ACTIVITY BAR IS TALKING ABOUT. The rail is global while the engine is per
   // pane, so it follows the FOCUSED pane — the same pane whose buttons open these tabs. The
-  // tooltips name it, because they used to say "Claude" whatever was selected, which on a DeepSeek
+  // tooltips name it, because they used to say "Claude" whatever was selected, which on a Codex
   // pane reads as the panel showing somebody else's work.
   const activeAgent = activeRoot ? agentOf(activeRoot.id, focusedChatPane) : "claude";
   const activeAgentName = nameOfAgent(activeAgent);
@@ -680,7 +655,7 @@ export default function Workspace() {
         ? Promise.resolve<OpenTab>({ path: SKILLS_TAB, name: "Skills", kind: "skills", text: "", dirty: false, mtime: 0 })
         : p === TODOS_TAB
         ? Promise.resolve<OpenTab>({ path: TODOS_TAB, name: "Phases", kind: "todos", text: "", dirty: false, mtime: 0 })
-        : api.wsFile(p).then((f) => ({ path: p, name: p.split(/[\\/]/).pop() || p, kind: f.kind, text: f.text || "", dirty: false, mtime: f.mtime || 0, previewable: f.previewable, convert: f.convert }))
+        : api.wsFile(p).then((f) => ({ path: p, name: p.split(/[\\/]/).pop() || p, kind: f.kind, text: f.text || "", dirty: false, mtime: f.mtime || 0, previewable: f.previewable }))
           .catch(() => null)))
       .then((loaded) => {
         const valid = loaded.filter(Boolean) as OpenTab[];
@@ -713,10 +688,10 @@ export default function Workspace() {
     if (tabs.some((t) => t.path === entry.path)) return;
     try {
       const f = await api.wsFile(entry.path);
-      // carry previewable/convert — without previewable the Preview button never appears, which
+      // carry previewable — without previewable the Preview button never appears, which
       // is why a big generated page could only ever say "File too large to open here"
       setTabs((ts) => [...ts, { path: entry.path, name: entry.name, kind: f.kind, text: f.text || "",
-                                dirty: false, mtime: f.mtime || 0, previewable: f.previewable, convert: f.convert }]);
+                                dirty: false, mtime: f.mtime || 0, previewable: f.previewable }]);
       // nothing else can be shown for an over-cap page, so open it rendered straight away
       if (f.kind === "toobig" && f.previewable) setPreviewOn((p) => ({ ...p, [entry.path]: true }));
     } catch (e: any) {
@@ -1029,11 +1004,6 @@ export default function Workspace() {
     setTabs((ts) => ts.some((t) => t.path === CKPT_TAB) ? ts
       : [...ts, { path: CKPT_TAB, name: "Checkpoints", kind: "checkpoints", text: "", dirty: false, mtime: 0 }]);
   }
-  function openInspect() {
-    setActivePath(INSPECT_TAB);
-    setTabs((ts) => ts.some((t) => t.path === INSPECT_TAB) ? ts
-      : [...ts, { path: INSPECT_TAB, name: "Inspect", kind: "inspect", text: "", dirty: false, mtime: 0 }]);
-  }
   function openSkills() {
     setActivePath(SKILLS_TAB);
     setTabs((ts) => ts.some((t) => t.path === SKILLS_TAB) ? ts
@@ -1121,11 +1091,9 @@ export default function Workspace() {
   useEffect(() => { if (activeRoot?.path) api.graphifyPrebuild(activeRoot.path).catch(() => {}); }, [activeRoot?.path]);
   const ccDefaults = (pid: string, paneId = focusPane) => {
     const chatAgent = agentOf(pid, paneId);
-    // agent-aware: when the composer is set to an alternate engine, sends (compact / answering a
-    // question) go to THAT engine with ITS saved model/effort/mode — not Claude's. This used to
-    // name Kimi only, so a Qwen or custom-provider chat quietly sent its follow-ups to Claude.
-    const alt = !!altFeedPrefix(chatAgent, customAgents);
-    const agent = alt ? chatAgent : "claude";
+    // agent-aware: when the composer is set to Codex, sends (compact / answering a question) go to
+    // Codex with ITS saved model/effort/mode — not Claude's.
+    const agent = altFeedPrefix(chatAgent) ? chatAgent : "claude";
     // Exactly what the chat box sends, effort per model and fork included: a send that differs
     // from the running session restarts it with the difference (sendPrefs.ts). Not `thinking`:
     // that is appended to the message text, and "/compact ultrathink" is a different command.
@@ -1137,18 +1105,13 @@ export default function Workspace() {
     if (!root?.id) return;
     try {
       // `/compact` means different things to different engines and the backend is where that is
-      // decided: Claude's CLI compacts its own session, Codex maps it to thread/compact/start, and
-      // the DeepSeek adapter closes its live runtime so the next message rebuilds from the bounded
-      // tail (see `deepseek_session._compact`). This call used to be assumed to be Claude's, which
-      // is why the button on a DeepSeek pane asked the model what "/compact" meant.
+      // decided: Claude's CLI compacts its own session, Codex maps it to thread/compact/start.
       const mode = sessOf(paneId);
       if (mode.type === "new") return;
       const r: any = await api.sessionSend(root.id, { message: "/compact", ...ccDefaults(root.id, paneId), path: root.path,
         session: mode.type === "session" ? mode.id : "" });
       if (r.ok) {
-        toast(r.compacted
-          ? `DeepSeek context compacted — the next message carries ~${Math.max(1, Math.round((r.rebuilt_chars || 0) / 4 / 1000))}k tokens instead of the whole session`
-          : "Sent /compact — compacting this session…", "ok");
+        toast("Sent /compact — compacting this session…", "ok");
         setCtxNonce((n) => n + 1);
       } else toast(r.error || "compact failed", "danger");
     } catch (e: any) { toast(e.message, "danger"); }
@@ -1289,7 +1252,7 @@ export default function Workspace() {
   /** The backend session an agent choice lands in, or "" when it holds none of ours. A terminal
    *  for Claude resumes the Claude conversation, so it counts as Claude; other CLIs run alone. */
   const engineKey = (a: string) => (a === "term:claude" ? "claude" : a.startsWith("term:") ? "" : a);
-  const ENGINE_LABEL: Record<string, string> = { claude: "Claude", codex: "Codex", "deepseek-harness": "DeepSeek", antigravity: "Antigravity" };
+  const ENGINE_LABEL: Record<string, string> = { claude: "Claude", codex: "Codex" };
   const engineLabel = (a: string) => ENGINE_LABEL[engineKey(a)] || engineKey(a) || a;
   /** Another chat pane that already runs `agent` on this project, if any. */
   function clashPane(paneId: string, rootId: string, agent: string, panes: Pane[] = layout.panes): Pane | null {
@@ -1298,9 +1261,9 @@ export default function Workspace() {
     return panes.find((p) => p.kind === "chat" && p.id !== paneId
       && (p.ref || activeRoot?.id || "") === rootId && engineKey(agentOf(rootId, p.id)) === k) || null;
   }
-  /** An engine no other pane runs on this project: the other of Claude/Codex first, then DeepSeek. */
+  /** An engine no other pane runs on this project: the other of Claude/Codex first. */
   function freeEngine(paneId: string, rootId: string, prefer: string, panes: Pane[] = layout.panes): string {
-    const order = [prefer, prefer === "codex" ? "claude" : "codex", "claude", "codex", "deepseek-harness", "antigravity"];
+    const order = [prefer, prefer === "codex" ? "claude" : "codex", "claude", "codex"];
     return order.find((a) => !clashPane(paneId, rootId, a, panes)) || prefer;
   }
   const clashMessage = (agent: string) =>
@@ -1672,7 +1635,7 @@ ${text.trim()}`;
               </span>
             )}
             {/* feed (not root.id) so the working indicator tracks the SAME session the feed
-                renders — in Kimi mode they are different universes. First to go when narrow:
+                renders — in Codex mode they are different universes. First to go when narrow:
                 the feed shows the same running row at its foot. */}
             {rid && <span data-opt="1"><WorkingPulse projectId={feed} className="ml-0.5" /></span>}
             {root && (
@@ -1824,7 +1787,7 @@ ${text.trim()}`;
                 //
                 // CLAUDE ONLY, as a second lock on the same door the composer now guards: the
                 // handoff resumes the CLAUDE conversation for this folder, so firing it from a pane
-                // the user had set to Codex or DeepSeek would answer in a different engine's chat.
+                // the user had set to Codex would answer in a different engine's chat.
                 if (agentOf(rid, pane.id) !== "claude") return;
                 setHandOff((h) => ({ ...h, [rid]: cmd + ENTER }));
                 writePaneAgent(pane.id, rid, "term:claude");
@@ -1885,7 +1848,7 @@ ${text.trim()}`;
                     ? "bg-bg text-text border-l-brand"
                     : "bg-panel text-muted hover:text-text border-l-brand/25")}
                 onClick={() => focusTab(pane.id, t.path)}>
-                {t.kind === "image" ? <ImageIcon size={12} /> : t.kind === "model" ? <Box size={12} /> : t.kind === "todos" ? <ListChecks size={12} /> : t.kind === "prompts" ? <History size={12} /> : t.kind === "checkpoints" ? <RotateCcw size={12} /> : t.kind === "inspect" ? <Crosshair size={12} /> : t.kind === "skills" ? <Wand2 size={12} /> : <FileIcon size={12} />}
+                {t.kind === "image" ? <ImageIcon size={12} /> : t.kind === "todos" ? <ListChecks size={12} /> : t.kind === "prompts" ? <History size={12} /> : t.kind === "checkpoints" ? <RotateCcw size={12} /> : t.kind === "skills" ? <Wand2 size={12} /> : <FileIcon size={12} />}
                 {t.name}{t.dirty && <span className="text-warn">●</span>}
                 {t.diskChanged && <span className="text-accent" title="changed on disk">↻</span>}
                 <button className="opacity-0 group-hover:opacity-100 hover:text-danger" onClick={(e) => { e.stopPropagation(); closeTab(t.path); }}><X size={12} /></button>
@@ -1959,7 +1922,7 @@ ${text.trim()}`;
     if (tab.previewable && previewOn[tab.path]) return <HtmlPreview path={tab.path} nonce={previewNonce} />;
     // WHICH ENGINE'S PANEL THIS IS. These three read per-engine data — a prompt list, a phase list,
     // an edit history — so they are given the FEED id (agent-prefixed), not `root.id`. The prompt
-    // panel used to take `root.id`: on a Codex or DeepSeek pane that reads the Claude conversation
+    // panel used to take `root.id`: on a Codex pane that reads the Claude conversation
     // in the same folder, so the button listed the wrong chat's prompts, or none at all. Checkpoints
     // are per-PROJECT (the same files, whichever engine wrote them) so they keep the bare id — but
     // they are told which engine is selected, to label the snapshot and to speak its name.
@@ -1972,21 +1935,9 @@ ${text.trim()}`;
     if (tab.kind === "skills") return activeRoot
       ? <SkillsPanel feedId={feedOf(activeRoot, paneId)} agent={paneAgent} agentName={nameOfAgent(paneAgent)} /> : null;
     // `activeRoot.id`, NOT `feedId`: the composer is given `root.id`, and the feed id can carry
-    // an agent prefix ("kimi--…"). The insert is matched on the composer's own key, so a
+    // an agent prefix ("codex--…"). The insert is matched on the composer's own key, so a
     // mismatch here would put the text nowhere and look like a button that does nothing.
-    if (tab.kind === "inspect") return activeRoot
-      ? <LivePick projectId={activeRoot.id} rootPath={activeRoot.path} rootName={activeRoot.name} /> : null;
     if (tab.kind === "todos") return <TodosPanel projectId={feedId} />;
-    if (tab.kind === "model") {
-      return (
-        <div className="h-full p-3">
-          {/* .obj/.stl/.ply aren't glTF — serve them through the converter endpoint */}
-          <Suspense fallback={<PaneLoading label="loading the 3D view…" />}>
-            <ModelViewer src={tab.convert ? api.wsModel(tab.path) : api.wsRaw(tab.path)} className="h-full w-full" />
-          </Suspense>
-        </div>
-      );
-    }
     if (tab.kind === "image") {
       return (
         <div className="h-full overflow-auto flex items-center justify-center p-4"
@@ -2247,12 +2198,6 @@ ${text.trim()}`;
             title={`Prompt history — every prompt you sent to ${activeAgentName} in this folder (click to jump the feed)`} onClick={openPrompts}><History size={20} /></button>
           <button className="p-2 rounded text-muted hover:text-text"
             title={`Checkpoints — review & undo what ${activeAgentName} changed (snapshots are keyed to the folder, so every engine shares one list)`} onClick={openCheckpoints}><RotateCcw size={20} /></button>
-          {/* Inspect — click a thing in the running page and hand the agent what it is: the
-              element, the CSS that applies, a crop of it. The live link's own switch decides
-              whether the page can be opened at all; this only asks for a frame. */}
-          {pickOn && (
-            <button className="p-2 rounded text-muted hover:text-text" title="Inspect — click an element in the running page and send it to the agent" onClick={openInspect}><Crosshair size={20} /></button>
-          )}
           <button className="p-2 rounded text-muted hover:text-text"
             title={`Skills — enable/disable what ${activeAgentName} loads (game-dev, UI/UX…). One library, every engine.`}
             onClick={openSkills}><Wand2 size={20} /></button>
@@ -2288,7 +2233,6 @@ ${text.trim()}`;
             title="Workspaces — every project, with its worktrees under it. Drop a folder here to open it."
             onClick={() => { setWsPanel((v) => !v); setWsQuery(""); }}><FolderOpen size={20} /></button>
           <button className="p-2 rounded text-muted hover:text-text" title="New project (created & opened here)" onClick={newProject}><FolderPlus size={20} /></button>
-          <NewGameButton variant="rail" current={activeRoot} onCreated={selectRoot} />
 
           {agentsPanel && (
             <RunningAgents rows={agentRows} err={agentErr} onClose={() => setAgentsPanel(false)}
@@ -2393,7 +2337,6 @@ ${text.trim()}`;
                     onClick={() => { setWsPanel(false); newProject(); }}>
                     <FolderPlus size={13} className="text-warn shrink-0" /> New project
                   </button>
-                  <NewGameButton variant="row" current={activeRoot} onCreated={selectRoot} onOpen={() => setWsPanel(false)} />
                 </div>
               </div>
             </>
@@ -2739,7 +2682,7 @@ function isRealPrompt(text: string): boolean {
 // Table-of-contents of every prompt you sent in this conversation (summarized).
 // Click one to scroll the feed (middle pane) to that exchange + its result.
 //
-// `feedId` and not `root.id`: the id carries the engine ("codex--<folder>", "deepseek-harness--<…>"),
+// `feedId` and not `root.id`: the id carries the engine ("codex--<folder>"),
 // and the feed this list jumps INTO is keyed the same way (SessionFeed matches `feedJump.id === id`).
 // Handed the bare folder id, a non-Claude pane listed the Claude conversation in the same folder.
 interface PromptItem { key: string; text: string; ts: string; n: number; answer: string; btw?: boolean }
@@ -2750,7 +2693,7 @@ function PromptHistory({ feedId, agentName }: { feedId: string; agentName: strin
   //
   // One folder holds one conversation per engine, each under its own feed id, and this panel was
   // bound to exactly one: the engine the chat box happened to be set to. So on a Claude pane it
-  // listed Claude, and the Codex and DeepSeek conversations in the same folder — the ones the user
+  // listed Claude, and the Codex conversations in the same folder — the ones the user
   // had also been working in — could not be reached without switching the chat's engine first.
   // The backend lists the folder's feeds; `pick` is the one on screen, and it starts as the pane's
   // own so nothing changes until the user asks for another.
@@ -2863,7 +2806,7 @@ function PromptHistory({ feedId, agentName }: { feedId: string; agentName: strin
             No prompts in <span className="text-text">{shown}</span>'s conversation in this folder yet.
             <br />
             Every engine with a conversation here is a button at the top of this panel — Claude,
-            Codex and DeepSeek each keep their own, and this list follows whichever you pick.
+            Claude and Codex each keep their own, and this list follows whichever you pick.
           </div>
         )}
         {prompts.map((p) => p.btw ? (
@@ -3058,19 +3001,12 @@ function ConversationControl({ root, feedId, mode, setMode }: {
 
 // Enable/disable the skills the selected engine will load (game-dev, UI/UX, …).
 //
-// NOT "Claude Code skills" any more. The DeepSeek Harness runtime discovers `SKILL.md` from its own
-// roots — project `.dsh/skills` and `.agents/skills`, plus a user root, plus whatever
-// `customSkillDirs` adds — and the Studio mounts its own `~/.claude/skills` library into that
-// runtime as a custom root (see `deepseek_session._skill_dirs`). Its on/off switch is the same
-// `disable-model-invocation` frontmatter key, so this one panel drives both engines: same files,
-// same switch. Codex has no skill loader at all, so the backend takes the other half of the job:
-// the enabled skills are listed in the thread's standing instructions, by name and by path, and
-// Codex reads one when a task matches it (`codex_app._skills_note`). The panel therefore shows the
-// same library on a Codex pane - it used to show a sentence saying it could not - and its switches
-// decide what that engine is offered.
-// The `feedId` is the ENGINE-PREFIXED id, not the folder: each engine keeps its skills in its own
-// home (Kimi and Qwen run the same CLI with their own CLAUDE_CONFIG_DIR), and the backend resolves
-// "whose library" from that prefix. Handed the bare folder id, a Kimi or Qwen pane listed Claude's.
+// Codex has no skill loader at all, so the backend takes the other half of the job: the enabled
+// skills are listed in the thread's standing instructions, by name and by path, and Codex reads one
+// when a task matches it (`codex_app._skills_note`). The panel therefore shows the same library on
+// a Codex pane, and its switches decide what that engine is offered.
+// The `feedId` is the ENGINE-PREFIXED id, not the folder: the backend resolves "whose library"
+// from that prefix.
 function SkillsPanel({ feedId, agent, agentName }: { feedId: string; agent: string; agentName: string }) {
   const toast = useStore((s) => s.toast);
   const lib = useSkills(feedId, agent, toast);
@@ -3090,9 +3026,7 @@ function SkillsPanel({ feedId, agent, agentName }: { feedId: string; agent: stri
           <>
             No skills installed. Add them under{" "}
             <span className="font-mono text-text">~/.claude/skills/&lt;name&gt;/SKILL.md</span>
-            {" "}and they'll appear here{agent === "deepseek-harness"
-              ? ", and load in DeepSeek too — the Studio mounts that same folder into the DeepSeek runtime."
-              : ", usable in every project."}
+            {" "}and they'll appear here, usable in every project.
           </>
         )} />
       </div>
@@ -3109,8 +3043,7 @@ function SkillsPanel({ feedId, agent, agentName }: { feedId: string; agent: stri
 //
 // Keyed by the folder, not by the engine: a checkpoint frames the project's files, so a Codex turn
 // and a Claude turn in the same folder share one list. `agent` is only what the panel says and
-// labels a manual snapshot with — and it is why this panel works on a DeepSeek pane at all, since
-// the DeepSeek adapter used to return from `send()` before the line that took the snapshot.
+// labels a manual snapshot with.
 function CheckpointsPanel({ root, agent, agentName, resolveAgentName }: {
   root: WorkspaceRoot; agent: string; agentName: string; resolveAgentName: (id: string) => string;
 }) {
@@ -3178,7 +3111,7 @@ Restore anyway? That agent's edits since the checkpoint will be overwritten.`)) 
         {/* One list per FOLDER, every engine — so the header says what is about to be snapshotted
             rather than implying the list belongs to one engine. */}
         <span className="chip !py-0 text-[9px] text-muted"
-          title="A checkpoint covers the whole project folder, so Claude, Codex and DeepSeek share one list">
+          title="A checkpoint covers the whole project folder, so Claude and Codex share one list">
           this folder · next turn: {agentName}
         </span>
         <button className="ml-auto chip hover:border-brand hover:text-brand disabled:opacity-50" disabled={busy}
@@ -3206,8 +3139,8 @@ Restore anyway? That agent's edits since the checkpoint will be overwritten.`)) 
         {list.length === 0 && (
           <div className="text-muted/60 text-xs px-1 py-3 leading-relaxed">
             No checkpoints for this folder yet. One is taken automatically before each turn you send
-            from the Studio — from <span className="text-text">any</span> engine, Claude, Codex or
-            DeepSeek — or hit <span className="text-text">Checkpoint now</span> to snapshot before
+            from the Studio — from <span className="text-text">any</span> engine, Claude or
+            Codex — or hit <span className="text-text">Checkpoint now</span> to snapshot before
             working in VS Code.
           </div>
         )}

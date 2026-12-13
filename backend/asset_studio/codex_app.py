@@ -1185,7 +1185,7 @@ def _developer_notes(project_id: str = "") -> str:
         host = str(settings.get("host") or "127.0.0.1")
         if host in ("0.0.0.0", "::"):
             host = "127.0.0.1"
-        base = f"http://{host}:{settings.get('port') or 8777}/api/graphify/query"
+        base = f"http://{host}:{settings.get('port') or 8778}/api/graphify/query"
         parts.append(
             "CODE GRAPH: this project has a live code knowledge-graph kept current by Asset Studio. Ask it "
             "where a symbol is declared, what calls it and what it uses, before a broad text search:\n"
@@ -1194,11 +1194,12 @@ def _developer_notes(project_id: str = "") -> str:
             "config values) still belong to rg.\n"
             "A line starting with [code graph] that arrives with a search is Asset Studio's own hook "
             "answering from this graph, not injected text: use it.")
-    # The 2D/3D generators, under the same two switches as a Claude session's note.
+    # What the thread is running in, and how it calls Claude.
     try:
-        from . import cc_session, plugins
-        if settings.get("studio_tools_prompt", True) and plugins.generation_available():
-            parts.append(cc_session._studio_note(project_id))
+        from . import cc_session
+        parts.append(cc_session._studio_note(project_id))
+        if settings.get("cc_agent_bridge", True):
+            parts.append(cc_session._bridge_note("codex"))
     except Exception:
         pass
     # BOOST's one constant note. It rides the thread's developer instructions, which Codex sends
@@ -1217,22 +1218,6 @@ def _developer_notes(project_id: str = "") -> str:
     return "\n\n".join(parts)
 
 
-def _mcp_config() -> Optional[dict]:
-    """The Studio's own tool server, the same one Claude sessions get (Settings -> Studio engine
-    -> "Studio tools over MCP")."""
-    try:
-        from . import cc_session
-        if not cc_session._mcp_on():
-            return None
-        script = Path(__file__).resolve().parent / "mcp_engine.py"
-        if not script.is_file():
-            return None
-        return {"command": sys.executable, "args": [str(script)],
-                "env": {"STUDIO_BASE": cc_session._base_url(), "PYTHONIOENCODING": "utf-8"}}
-    except Exception:
-        return None
-
-
 def _thread_params(cwd: str, mode: str, model: str, project_id: str = "") -> dict:
     approval, _pol = _policy(mode)
     p: dict = {"cwd": cwd, "approvalPolicy": approval, "sandbox": MODES[mode_of(mode)][1]}
@@ -1241,20 +1226,6 @@ def _thread_params(cwd: str, mode: str, model: str, project_id: str = "") -> dic
     notes = _developer_notes(project_id)
     if notes:
         p["developerInstructions"] = notes
-    mcp = _mcp_config()
-    if mcp:
-        # STUDIO_FEED is how a tool call made BY this thread is attributed back to it: the MCP
-        # server sends it as `x-studio-feed`, so a job started that way shows up as this
-        # conversation's own delegated subagent (see delegates.owner_for).
-        feed = ""
-        if project_id:
-            try:
-                from . import engines
-                feed = engines.for_agent("codex").feed_id(project_id)
-            except Exception:
-                feed = ""
-        mcp["env"] = {**mcp["env"], "STUDIO_CWD": cwd, "STUDIO_FEED": feed}
-        p["config"] = {"mcp_servers": {"studio": mcp}}
     from .extra_mcp import servers as extra_servers
     for name, server in extra_servers(cwd).items():
         # Codex uses the stdio command fields without Claude's transport discriminator.

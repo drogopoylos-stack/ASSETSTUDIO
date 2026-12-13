@@ -119,17 +119,9 @@ export function SubAgentCard({ agent, cli, onOpen, compact, openOnClick }: {
             )}
           </span>
 
-          {/* Work sent to ANOTHER engine, not a Task agent: say which, because the cost and the
-              minutes on this card are that engine's, and the file it produced is the result. */}
-          {a.source === "studio" && (
-            <span className="shrink-0 text-[10px] px-1 rounded bg-accent/15 text-accent/90"
-              title={`Delegated to ${a.agent_type || "another engine"} through the Studio's job queue`}>
-              {a.agent_type || "studio"}
-            </span>
-          )}
-          {/* A CLI the agent launched itself — the way /studio draws every comic panel. The
-              minutes are that model's, and there are no tokens to show because the Studio never
-              saw the call: only the command, the prompt it was given and the file it produced. */}
+          {/* A CLI the agent launched itself. The minutes are that model's, and there are no tokens
+              to show because the Studio never saw the call: only the command, the prompt it was
+              given and the file it produced. */}
           {a.source === "cli" && (
             <span className="shrink-0 text-[10px] px-1 rounded bg-accent/15 text-accent/90"
               title={`Launched from the shell: ${a.command || a.agent_type || "another model's CLI"}`}>

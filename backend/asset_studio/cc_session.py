@@ -494,21 +494,6 @@ def live_status() -> dict:
                 fanout[fid] = n
                 fanout[bare] = fanout.get(bare, 0) + n
                 total_agents += n
-    # WORK HANDED TO ANOTHER ENGINE counts too. A GPT image job or a ComfyUI build started by a
-    # turn is a delegation the rail should show while it runs, exactly like a Task agent — it is
-    # the same question ("is anything of mine working right now") and the same badge.
-    try:
-        from . import delegates
-        # The COUNT only. Not the busy flag: the turn that ordered the picture may well have
-        # finished, and calling the conversation busy would hold back the composer and the
-        # "open a second agent here" check for work that is not the agent's own thread.
-        for fid, n in delegates.running_by_feed().items():
-            bare = engines.bare_folder(fid)
-            for key in {fid, bare}:
-                fanout[key] = fanout.get(key, 0) + n
-            total_agents += n
-    except Exception:
-        pass
     # The map is keyed by BOTH ids so either lookup works, which makes summing its values wrong
     # for an alternate engine. The honest total is counted here, where the prefix is known.
     return {"statuses": out, "agents": who, "running_agents": fanout,
@@ -559,141 +544,41 @@ def _resolve_node_shim(exe: str) -> Optional[list[str]]:
 
 
 def _studio_note(project_id: str = "") -> str:
-    """System-prompt note so Claude knows it can drive the studio's 2D/3D generators.
-
-    `project_id` is this conversation's own id, written into the curl recipe as `owner` so a
-    generation shows up as this agent's delegated work in the Subagents panel (delegates.py).
-    Empty when the note is only being MEASURED for the Settings page token count.
-    """
-    port = int(settings.get("port", 8777) or 8777)
-    base = f"http://127.0.0.1:{port}"
-    owner = project_id or "<this session's id>"
+    """What a session is told about the app it runs in."""
     return (
-        f"You're running inside Asset Studio (a local creative app) at {base}. Besides coding, you can "
-        f"GENERATE 2D images and 3D models on demand by calling its local HTTP API with curl: "
-        f"GET {base}/api/providers?stage=image2d (also stages gen3d, process2d, texture, rig, optimize, qa) "
-        f"lists the engines and which are available; "
-        f'POST {base}/api/jobs with JSON {{"stage":"image2d","provider_id":"<id>","params":{{"prompt":"..."}},'
-        f'"inputs":["<absolute input file path>"],"owner":"{owner}"}} starts a generation; '
-        # OWNER IS NOT BOOKKEEPING. It is what puts the job in the Subagents panel as YOUR
-        # delegated work, so the user can watch the model you called, what it cost and what it
-        # wrote. Without it the generation is a row on the Jobs page that names nobody.
-        f'always send "owner" exactly as written above — it is how the user sees which of your '
-        f'steps called out to another model; '
-        f"GET {base}/api/jobs/<id> until \"status\":\"succeeded\" — the result file is outputs[0].path. "
-        f"Prefer providers with available=true (e.g. the ComfyUI presets for local 2D/3D). "
-        # comfyui-3d reads available=false while ComfyUI is stopped, but a job starts ComfyUI itself.
-        f'A textured GLB from ONE reference image, free and local: stage "gen3d", provider_id '
-        f'"comfyui-3d", params {{"preset":"pixal3d"}} (or "trellis2"; optional "faces", '
-        f'"texture_size"), the image in "inputs"; it starts ComfyUI itself and takes minutes. '
-        # The model library (library.py) shelves every generated model by these two fields.
-        f'For any 3D model job also send "label" (a short name, e.g. "Viking rune axe") and '
-        f'"category" (main-character, character, enemy, creature, weapon, armor, item, prop, '
-        f'environment, building, vehicle or other): the GLB is filed in data/library/models/'
-        f'<category>/ and shows in the Catalog. '
-        # OPT-IN, and firmly. The old wording ended "...or game assets", which in a game project
-        # matches almost every task: "make the mountains look better" reads as an asset request,
-        # and generation got reached for roughly nine times in ten when the user wanted code. It
-        # also silently overrode a preference the user had already recorded — procedural Three.js
-        # assets over generated files — because a system-prompt line is present in every session
-        # and a memory note only surfaces when it is relevant.
-        f"USE IT ONLY WHEN EXPLICITLY ASKED for a generated picture or 3D model — \"generate a "
-        f"sprite\", \"make me a texture\", \"an image of X\", \"a 3D model of Y\". A task that "
-        f"merely TOUCHES art or a game is NOT such a request: \"make the mountains look better\", "
-        f"\"add a penguin\", \"the slope needs snow\" are CODE tasks, and this user's standing "
-        f"preference is procedural code assets (Three.js) over generated files. If you think "
-        f"generation is the right answer but were not asked for it, say so in ONE line and let "
-        f"them decide — do not start a job. "
-        f"When you need the user to decide between options, ASK IN PLAIN TEXT and list the options "
-        f"clearly so they can answer by typing — do NOT call the AskUserQuestion tool, which cannot "
-        f"be answered from this chat. "
-        f"HEADLESS BROWSER (checking pages/games/UIs): run "
+        "You're running inside Asset Studio Light, a local app for Claude Code and Codex. "
+        "When you need the user to decide between options, ASK IN PLAIN TEXT and list the options "
+        "so they can answer by typing - do NOT call the AskUserQuestion tool, which cannot be "
+        "answered from this chat. "
+        "HEADLESS BROWSER (checking pages and UIs): run "
         f'`python "{Path(__file__).resolve().parent / "tools" / "browse.py"}" <url> --out shot.png --console` '
-        f"— renders for real (canvas/WebGL), screenshots, and reports console errors; options: --js, --click, "
-        f"--until, --html, --full, --wait. First run self-installs (~90 MB). ALWAYS use this instead of opening "
-        f"a visible browser: never launch with headless:false, never `start http://…` — stray browser windows "
-        f"on the user's desktop are a bug; the Studio shows them a 'headless browser active' pill instead. "
-        f"FILE PATHS IN CHAT: always write the FULL absolute path (e.g. "
-        f"`C:\\Users\\me\\proj\\src\\app.ts`, or `C:\\Users\\me\\proj\\src\\app.ts:42` for a line). The Studio "
-        f"turns a path in your answer into a click that opens or previews that file, and a bare file name "
-        f"often cannot be resolved — the click then does nothing. Never shorten a path to just the file name, "
-        f"and never write a path relative to a cwd the reader cannot see."
+        "- it renders for real, screenshots and reports console errors (--js, --click, --until, "
+        "--html, --full, --wait). Never open a visible browser window. "
+        "FILE PATHS IN CHAT: always write the FULL absolute path (with :line for a line). The "
+        "Studio turns it into a click that opens the file; a bare file name often cannot be resolved."
     )
 
 
-def _skills_inventory() -> str:
-    """A compact list of the user's existing personal skills (id · category · gist) so
-    auto-learn can EXTEND the right one instead of duplicating. Critical now that most
-    skills are disabled (`disable-model-invocation`) and therefore NOT auto-loaded — without
-    this the model can't see what already exists when it decides create-new vs edit."""
-    try:
-        from . import skills as _skills
-        items = _skills._scan_dir(_skills._claude_home() / "skills", "personal")
-    except Exception:
-        return ""
-    lines: list[str] = []
-    for it in sorted(items, key=lambda x: x.get("id", "")):
-        desc = (it.get("description") or "").strip().replace("\n", " ")
-        if len(desc) > 90:
-            desc = desc[:90] + "…"
-        cat = it.get("category") or ""
-        lines.append(f"- {it.get('id')}" + (f" [{cat}]" if cat else "") + (f": {desc}" if desc else ""))
-        if len(lines) >= 60:
-            break
-    return "\n".join(lines)
-
-
-def _autolearn_note() -> str:
-    """System-prompt note injected when cc_autolearn is on: auto-capture reusable build knowledge as skills."""
-    note = (
-        "AUTO-LEARN is ON. As we work, AUTO-SAVE reusable build knowledge into the matching personal "
-        "skill (a SKILL.md under ~/.claude/skills/, create if missing): UI/component recipes -> studio-ui; "
-        "game patterns -> studio-game; servers/APIs/data -> studio-backend; third-party/service/API "
-        "integrations -> studio-integrations; anything else -> studio-general. SAVE ESPECIALLY when (a) "
-        "the user signals they like or approve something we built ('i like this', 'perfect', 'keep this') "
-        "-> bank the REUSABLE recipe behind it (the approach, pattern, or snippet) written generically "
-        "enough to reuse on a future project, NOT the project-specific instance; or (b) you looked up or "
-        "verified an API fact, model id, endpoint, or non-obvious fix. Write each as a dated, sourced "
-        "'## <topic>' entry; merge into existing entries instead of duplicating. If the user later "
-        "corrects something you saved, find that entry and fix or delete it. Do NOT ask first -- just "
-        "save, then mention it in one short line. Skip secrets, project-specific trivia, and things "
-        "already 100% known.\n"
-        "ITERATIVE REFINEMENT (capture the CONVERGED result, never the dead-ends): when the user keeps "
-        "adjusting the SAME thing across turns (e.g. tweaking a smoke effect again and again), do NOT save "
-        "the in-progress or rejected versions -- HOLD OFF, and track what they REJECT vs ACCEPT as it "
-        "evolves. Treat it as converged ONLY when they either (a) approve it ('good now', 'perfect', 'keep "
-        "it', 'leave it'), or (b) stop bringing it up and move on to a different task for a few turns. At "
-        "that point save/merge ONE entry: the FINAL validated recipe PLUS the preference it encodes -- what "
-        "they wanted, what they rejected, and the change that fixed it -- written so it's right the FIRST "
-        "time next project (e.g. 'smoke: soft, slow-rising, low-opacity, grey-blue; NOT fast/dense/white; "
-        "fix was additive blend at low alpha + ~3s lifetime'). For a long back-and-forth you MAY keep a "
-        "running draft in the target skill (it's disabled = zero context cost) and clean it up at "
-        "convergence; if they revisit it later, update that SAME entry and bump `updated`.\n"
-        "MAKE IT REPRODUCIBLE (a drop-in kit, not a vibe): for a concrete buildable thing (effect/shader/"
-        "component/config), save the EXACT final code and PARAMETER VALUES verbatim, the engine/stack it "
-        "assumes (e.g. 'Unity URP particle system', 'Three.js Points + additive blend', '2D canvas'), WHERE "
-        "it hooks in, and any ASSET it needs -- bundle a small file in the skill folder, or record the exact "
-        "generation prompt/seed if it was AI-made. Then enabling the skill in a same-stack project reproduces "
-        "it faithfully (near-identical); in a different stack you keep the look/preferences and adapt. Vague "
-        "prose reproduces vaguely -- be exact.\n"
-        "WRITE GREAT SKILLS: lead with the compact concept (leading words); keep one source of truth per "
-        "fact; prune anything that doesn't change behavior vs the default (the 'no-op test'); give a clear "
-        "'Use when ...' description as the trigger. NEW skills start DISABLED so the user opts in from the "
-        "Skills tab: when you CREATE a new skill file, put `disable-model-invocation: true` in its "
-        "frontmatter and add `metadata.created` AND `metadata.updated` set to today's date. When you EDIT "
-        "an existing skill, bump `metadata.updated`, keep `created`, and do NOT re-add the disable flag "
-        "(respect the user's enable choice)."
-    )
-    inv = _skills_inventory()
-    if inv:
-        note += (
-            "\nYOUR EXISTING SKILLS (most are disabled so you won't see their bodies — this is the index). "
-            "Before saving, MATCH the learning to the closest one and EXTEND it (open that SKILL.md, merge "
-            "your entry, bump `updated`); only create a NEW skill folder when nothing here fits, and name it "
-            "precisely (e.g. a game smoke effect -> extend `studio-game` or a `game-vfx-*` skill, NOT a vague "
-            "name). The index:\n" + inv
+def _bridge_note(engine: str = "claude") -> str:
+    """How one engine asks the other for work. `engine` is the one being told."""
+    if engine == "codex":
+        return (
+            "CLAUDE AGENTS: you can delegate to Claude Code from your shell. Use it when the user asks "
+            "for Claude, or for a second opinion from another model.\n"
+            '  claude -p "<complete brief>" --model sonnet --output-format text\n'
+            "  (--model opus for hard work; add --permission-mode acceptEdits only when it must edit files.)\n"
+            "The agent knows nothing about this conversation: give it the goal, the paths, the "
+            "constraints and what to report. Check its result before you use it."
         )
-    return note
+    return (
+        "GPT AGENTS: you can delegate to OpenAI Codex (GPT) from your shell. Use it when the user "
+        "asks for GPT or Codex, or for a second opinion from another model.\n"
+        '  codex exec --skip-git-repo-check --sandbox read-only -C "<folder>" -- "<complete brief>"\n'
+        "  (--sandbox workspace-write only when it must edit files; -m <model> picks the model.)\n"
+        "The agent knows nothing about this conversation: give it the goal, the paths, the "
+        "constraints and what to report. Check its result before you use it. The Studio shows the "
+        "run in the Subagents panel."
+    )
 
 
 def _phases_note(project_id: str) -> str:
@@ -727,426 +612,8 @@ def _phases_note(project_id: str) -> str:
     )
 
 
-def _live_note(cwd: str = "") -> str:
-    """The one thing a contact sheet can never say: why.
-
-    A sheet reports that the mountain is black. It cannot report that `material.diffuse` is
-    `#000000`, or that the GLB 404'd, or that the scene runs at 22fps — so an agent handed only
-    pixels edits a file, rebuilds, re-screenshots and guesses again. This note exists because the
-    alternative is undiscoverable: nothing in the project mentions the endpoint, and a model that
-    does not know it can question the running game will not invent the idea.
-
-    Measured at ~440 tokens against the review note's ~680. Every line here is one a model cannot
-    derive: that `eval` returns the VALUE, that it also WRITES, and that `open` comes first."""
-    host = str(settings.get("host") or "127.0.0.1")
-    if host in ("0.0.0.0", "::"):
-        host = "127.0.0.1"
-    base = f"http://{host}:{settings.get('port') or 8777}/api/live"
-    # Forward slashes: the path goes inside JSON, where a Windows backslash is an escape.
-    proj = (cwd or "<the workspace folder>").replace("\\", "/")
-    return (
-        "LIVE GAME LINK — ask the running game a question, and change it while it runs. A contact "
-        "sheet shows what the game LOOKS like; this says WHY. Open once; after that every path "
-        "below is on the same host and \"project\" is always this same folder.\n"
-        f"  curl -s -X POST {base}/open -H 'content-type: application/json' "
-        f"-d '{{\"project\":\"{proj}\"}}'\n"
-        "It answers with `engine`, `engine_version` and `found_at` — the path the engine's app "
-        "object sits at. USE `found_at`. A bundled game has no `window.pc` and no `window.THREE`, "
-        "so this hunts the object down and lands on paths like `__game.renderer.app`; if "
-        "`reachable` is false the answer names the one line that would fix it.\n"
-        f"  curl -s -X POST {base}/eval -H 'content-type: application/json' "
-        "-d '{\"project\":\"…\",\"js\":\"<found_at>.scene.ambientLight\"}'\n"
-        "`eval` returns the VALUE, flattened. It also WRITES: set it, look, and only then put it "
-        "in the file. Seconds, against minutes of edit-rebuild-screenshot.\n"
-        "  /api/live/scene?project=…            the tree, with materials, lights and cameras\n"
-        "  /api/live/find?project=…&q=player    where a thing is, by name\n"
-        "  /api/live/console?project=…          errors, warnings, failed asset loads\n"
-        "  /api/live/perf?project=…             frame cost, draw calls, triangles, GPU objects\n"
-        "  POST /api/live/input  {\"project\":\"…\",\"events\":[{\"type\":\"tap\",\"x\":200,"
-        "\"y\":600},{\"type\":\"key\",\"key\":\" \",\"code\":\"Space\",\"keyCode\":32}]} — keys, "
-        "mouse, wheel, taps, swipes; \"device\":\"phone\" on /open tests a touch layout.\n"
-        "PlayCanvas, three.js, Babylon, Phaser, PixiJS, Cocos and plain canvas 2D, with no change "
-        "to the project. It uses your dev server, so your edits show in the tab. Same headless "
-        "Chrome as the review — never start your own."
-    )
-
-
-def _forge_note() -> str:
-    """The forge, as a note of its own with its own switch (cc_forge).
-
-    It used to ride inside the live note. Two reasons it stands alone now: a person may want the
-    forge with the live link off (it is how an asset gets MADE; the live link is how a running game
-    gets questioned), and "off" has to mean off — the switch removes this whole note, so an agent is
-    never told the forge exists, and the endpoint refuses as well."""
-    host = str(settings.get("host") or "127.0.0.1")
-    if host in ("0.0.0.0", "::"):
-        host = "127.0.0.1"
-    base = f"http://{host}:{settings.get('port') or 8777}"
-    return (
-        "FORGE — build an asset in code, then look at it, move it and measure it in a lit"
-        " studio. Blender's loop, for assets that are written instead of modelled.\n"
-        f"  curl -s -X POST {base}/api/live/forge -H 'content-type: application/json'"
-        " -d '{\"project\":\"<absolute project path>\",\"js\":\"…add(thing)…\",\"views\":[\"3q\"]}'"
-        " — `import()` works inside js, so preview the game's real buildX(), not a copy."
-        " three.js and PlayCanvas.\n"
-        "  1. AIM. POST /api/live/aim, no js once it is built: 36 angles swept, every silhouette"
-        " scored against your reference, the best angle and where your proportions differ returned"
-        " AS NUMBERS, no image. Set the target once with \"ref\":\"<image path>\"; it is"
-        " remembered; \"ref\":\"none\" leaves it out of ONE call."
-        " A SHEET of figures needs \"ref_crop\":\"x0,y0,x1,y1\" (0..1, or pixels)"
-        " so one is scored; clothes the colour of the backdrop take \"ref_mask\":\"<png>\"."
-        # A silhouette is the same from the front and the back, and a sweep picked the wrong
-        # side of the goblin twice. Three named points on the reference fix the camera exactly.
-        " A silhouette cannot tell front from back: \"anchors\":[{\"at\":{\"part\":\"head\","
-        "\"where\":\"top\"},\"px\":[200,40]},…] (3+, reference pixels) SOLVES the camera, and"
-        " `snap` gives each part the move that puts it on its pixel.\n"
-        "  2. MEASURE. \"numbers\":true on /forge — findings, every part's size in pixels, what"
-        " touches the ground, how many surfaces the body is, the nodes you can move, and no sheet."
-        " Do it after every edit. With a \"ref\" you also"
-        " get `score.overlap`, `placement.parts` (0..1, y down), SINCE YOUR LAST SHOT — and, for a"
-        " character, per part: COLOUR, SIZE, TONE (never gets dark = separate strands merge into"
-        " one mass), BUSY / PLAIN (a seam the reference has not; a pocket it has), OFFSET (how far"
-        " from where the reference puts it, in its own pixels), FEATURES (the eyes and mouth"
-        " printed on a face), MESH (no normals, no-area faces, a vertex tint painted on before any"
-        " lamp), UPSIDE DOWN / MIRRORED / COVERED.\n"
-        "  3. THE STUDIO IS YOURS. \"ortho\":true for a turnaround reference — a perspective"
-        " render scores against a different projection."
-        " \"light\":\"studio\"|\"flat\"|\"reference\"|\"hard\", plus \"env\","
-        " \"ambient\" and \"exposure\" as numbers and \"lights\":{\"key\":1,\"fill\":0.4,"
-        "\"rim\":1.2}. Near-black cloth needs \"light\":\"reference\": the default rig renders"
-        " pure black as #2c2e30. \"sweep\":3 on /look moves the key light three times, which is"
-        " the only way a gloss shows. What you leave out stays as you set it, backdrop and size"
-        " included.\n"
-        "  4. LOOK when the numbers stop moving. \"views\" takes a preset (3q front back side"
-        " left top bottom low hero back3q) or any angle of your own — \"az=35,el=12\", with"
-        " \"zoom=2\". \"focus\":[\"claw\"] frames ONE part. \"detail\":[\"face\",\"hair\"]"
-        " shoots each part from four sides AND alone, beside the same crop of your reference; a"
-        " character with a reference gets it unasked — read `detail_sheet`. Also \"passes\","
-        " \"turntable\":8, \"variants\":[{…}] (your js gets `params`).\n"
-        "  4b. WALK ROUND IT: POST /api/live/look, the same words, no js and no rebuild."
-        " \"orbit\":[40,15] turns from where you are.\n"
-        "  5. MOVE IT, no rebuild: \"edits\":[{\"target\":\"wing\",\"rotate\":[0,-20,0]},"
-        "{\"target\":\"head\",\"move\":[0,0.1,0]},{\"target\":\"tail\",\"scale\":1.2},"
-        "{\"target\":\"backSpike\",\"visible\":false}] — grabbed by name, exact first,"
-        " children come with it; \"edits\":\"reset\" puts every one of them back. Write the"
-        " transforms you keep into your builder; nothing is saved for you.\n"
-        "  6. SOMEBODY ELSE'S ASSET: POST /api/live/glb {\"path\":\"x.glb\"} puts a GLB on the"
-        " bench, so Blender's output is judged by the same camera and the same numbers;"
-        " /api/live/compare {\"a\":\"ours.glb\",\"b\":\"theirs.glb\",\"ref\":\"<image>\"}"
-        " shoots both with ONE camera and scores both; /api/live/export {\"path\":\"out.glb\"}"
-        " writes what the bench holds.\n"
-        # Poly Haven references, the modelling functions and the sprite editor are told only to a
-        # message that starts with /gamemodel (model_cmd.py), as the person asked.
-        # Terrain is the one thing on this bench a person cannot do faster by hand, and the
-        # one thing Unity, Blender and Godot cannot be asked for from a command line at all.
-        # Two lines, because the endpoint prints its own shapes: a wrong action answers with
-        # the table, so the note never has to carry twelve action bodies.
-        "  7. GROUND: POST /api/live/terrain — make, brush a LIST of strokes per call,"
-        " layers, scatter, look, glb, code. plan searches strokes against a goal (walkable, relief, coverage); a \"flow\" view shows drainage. `report` is the default: numbers, no picture. A"
-        " wrong action prints the shapes.\n"
-        "  READ `findings` FIRST. NOT CHECKED names the parts too small to have been judged."
-        " BUILD counts your surfaces and the ones that interpenetrate — nothing is forbidden, but"
-        " one soft skin is usually one implicit surface or a weld.\n"
-        "  \"clear\":false ADDS to the bench instead of replacing it, so an asset can be built a"
-        " part at a time and looked at as it grows — and the Engine window follows the bench live.\n"
-        "  Label every run, and \"tags\" its subject (character, creature, prop, building, …),"
-        " so the Engine window can shelve it. One shared headless Chrome"
-        " — never start your own.\n"
-        "  `POST %s/api/live/batch {calls:[…]}` runs several of these in ONE request.\n"
-        "  `curl %s/api/live/api` says what the library exports; `?name=Ops` is the exact"
-        " contract of makeOps(THREE), `?name=bodies` every field of every call here with its"
-        " default. A throw returns a real stack and console, errors first."
-        % (base, base)
-    )
-
-
-def _forge_on(cwd: str = "") -> bool:
-    """Wanted, a browser to render in, and a project with something to build for.
-
-    Independent of the live link on purpose (see _forge_note). The browser check is the same one
-    the review and the live link make, so all three agree on what this machine can do."""
-    if not settings.get("cc_forge", True):
-        return False
-    try:
-        from . import live
-        if not live.available()[0]:
-            return False
-    except Exception:
-        return False
-    return _has_renderable(cwd)
-
-
-def _ops_note() -> str:
-    """The modelling toolbox, as its own note with its own switch (cc_ops).
-
-    It used to ride inside the live note, which made it vanish whenever the live link was off —
-    but the library needs no browser and no running game: an agent writing asset code imports it
-    straight into that code. So it stands alone, and it stays short on purpose: the catalogue of
-    which tool to use when is one curl away, paid for only by a turn that wants it."""
-    host = str(settings.get("host") or "127.0.0.1")
-    if host in ("0.0.0.0", "::"):
-        host = "127.0.0.1"
-    base = f"http://{host}:{settings.get('port') or 8777}"
-    return (
-        f"MESH OPS — `import('{base}/forge-ops.js')` → makeOps(THREE) or makeOpsPc(pc, device):"
-        " `skin(object)` (merge+weld+smooth: a pile of primitives becomes ONE surface), subsurf"
-        " (Catmull-Clark, crease angle), bevel, unwrap, bakeAO/bakeNormalMap, heatWeights, remesh,"
-        " relax, boolean, hull, blobs, weld, mirror, solidify. `check(object)` returns the defects"
-        " as NUMBERS."
-        # The goblin A/B against Blender (data/ab/goblin/): what Blender had and the forge did not
-        # was this chain. An agent that is not told the chain exists writes its own, badly.
-        # OPTIONAL, said in so many words: the user's rule is that an agent picks what it thinks
-        # best, and plain code is a fine answer. The tools are there for when they save work.
-        " All optional: plain three.js code is always fine. Blender's chain, if you want it:"
-        " densify → sculpt(strokes) → decimate → unwrap →"
-        " bakeMaterial(low, \"rustySteel\", 1024, {high}) → applyMaps; bakeAtlas gives many parts"
-        " ONE texture set. hand + grip: a whole fist ON its handle. sweep, rim, reach."
-        f" Which to use when: `curl {base}/forge-ops.md`."
-        f"\n  No browser needed: `{base}/api/tools/sidecar` reads a saved document,"
-        f" `/sidecar/apply` puts it on a fresh build in node and says what bound."
-    )
-
-
-def _base_url() -> str:
-    """This Studio's origin. Four notes were each rebuilding it; now there is one of it."""
-    host = str(settings.get("host") or "127.0.0.1")
-    if host in ("0.0.0.0", "::"):
-        host = "127.0.0.1"
-    return "http://%s:%s" % (host, settings.get("port") or 8777)
-
-
-def _animate_note(cwd: str = "") -> str:
-    """The time axis. Short, because the whole idea is one paragraph."""
-    base = _base_url()
-    return (
-        "ANIMATION REVIEW — a gait bug is invisible in a still.\n"
-        "`POST %s/api/live/animate {project, js, view:\"side\", frames:8, ground:0,"
-        " track:[\"footL\",\"footR\"]}`. It runs the cycle, photographs every frame on ONE fixed"
-        " camera framed over the whole sequence, and reports the feet as NUMBERS first: which one"
-        " floats and by how much, which one slides while planted and between which two times,"
-        " which frames have nothing touching the ground.\n"
-        "  Why it is not just a screenshot loop: `view` re-frames on the current bounds and slides"
-        " the ground plane under whatever it framed, so frame-by-frame the subject re-centres and"
-        " the floor follows the feet — the fault cancels itself out. Here both are pinned.\n"
-        "  DRIVING IT: `drive:\"auto\"` finds an AnimationMixer clip or root.update/tick/animate."
-        " `drive:\"fn\"` with `fn:\"root.pose(t)\"` runs your own expression with `t` in scope."
-        " Say `mode:\"delta\"` if your update takes the time since the LAST frame rather than"
-        " since the start — passing one to the other does not throw, it just animates wrongly.\n"
-        "  `numbers:true` gives the report with no sheet at all." % base
-    )
-
-
-def _animate_on(cwd: str = "") -> bool:
-    return bool(settings.get("cc_animate", False)) and _has_renderable(cwd)
-
-
-def _navigate_note(cwd: str = "") -> str:
-    """Go to the place, then look. One paragraph, because the endpoints answer the rest."""
-    base = _base_url()
-    return (
-        "NAVIGATE — go to the place in the RUNNING game, then look at it larger than any screenshot.\n"
-        "`POST %s/api/live/goto {project, name:\"treadmill\"}` — or `at:[x,y,z]`, `look_at:[x,y,z]`,"
-        " `yaw`, `pitch`, `distance`, `step:[dx,dy,dz]`, `orbit:[dYaw,dPitch]`, `pose:\"last\"|\"game\"`."
-        " It puts a camera the STUDIO owns where you ask, so the game's follow-camera cannot fight it,"
-        " and answers with `shot` (a picture), `pose`, and `in_view`: the named things on screen with"
-        " their distance and screen position. A target the game has switched off — a platform the"
-        " player has not reached — is switched on while you look (`revealed_now` says so) and put"
-        " back by `release:true`, which also hands the view back to the game.\n"
-        "`GET %s/api/live/where?project=…` — the same answer without moving.\n"
-        "`POST %s/api/live/locate {project, image:\"<path the user pasted>\", hint:\"platform 8 treadmills\"}`"
-        " — candidate views are rendered and scored against that screenshot; the best is taken and"
-        " the top three come back with scores and pictures. START THE GAME FIRST (`/api/live/input`,"
-        " a tap or Space): a title card scores as itself. A score under 0.5 is a guess: say so.\n"
-        "  After you change code and the dev server reloads, `goto {pose:\"last\"}` returns to the"
-        " same view and reports `changed_pct` against the previous picture — a correction is proved"
-        " that way, not by eye. It reaches the app in a bundled game by itself; if it still says"
-        " unreachable, the one dev line `window.__game = { app }` where the game is made fixes it."
-        % (base, base, base)
-    )
-
-
-def _navigate_on(cwd: str = "") -> bool:
-    return bool(settings.get("cc_navigate", False))
-
-
-def _scene_note(cwd: str = "") -> str:
-    """The game's own objects as an agent's tools.
-
-    Written after building a new game with only what an agent is told: `find` gave a name and a
-    LOCAL position, and moving `pillar-2` took an `eval` the agent wrote itself — gone at the next
-    reload, with no word about which line of code had made the pillar. The last new game built
-    before this had sixty ad-hoc screenshots in its root. Everything below answers one of those."""
-    base = _base_url()
-    proj = (cwd or "<the workspace folder>").replace("\\", "/")
-    return (
-        "SCENE EDIT — the running game's objects as YOUR tools: see them, move them, place the game's"
-        " own assets, keep a change. No eval of your own. three.js and PlayCanvas; open the game with"
-        " /api/live/open first.\n"
-        f"  curl -s --get {base}/api/live/objects --data-urlencode 'project={proj}' -d q=pillar"
-        " -d in_view=1 -d code=1 — rows of KEY (what saved edits use; a shared name reads name.000),"
-        " world min/max, in_view, screen 0..1, src (its model file), code (the line that named it)."
-        " pick=0.5,0.5 names what is under that point; near=<key>&radius=2 what is around it.\n"
-        f"  POST {base}/api/live/edit {{project, target:\"<key>\", move:[x,y,z] (world m) | pos |"
-        " rotate:[0,45,0] | rot (DEGREES) | scale | visible | drop:true} — applied at once; the answer"
-        " has before/after, ground {support, gap: + floats, - sinks} and overlaps [{key, share}]."
-        " Look, then repeat with save:true to keep it in <project>/studio.edits.json. {undo:true} takes"
-        " the last call back, live and on disk; {edits:[…]} does several as one; {clear:[keys]|\"all\"}"
-        f" takes saved entries out. GET {base}/api/live/edits?project=… is what is saved.\n"
-        "  2D GAMES (Phaser, PixiJS, HTML/React pages) use the same three calls and the same file."
-        " Rows have box [x,y,w,h] in page pixels; pos is [x,y]; move is [dx,dy] in page pixels; rot and"
-        " rotate are [0,0,degrees]; scale is one number or [x,y]; alpha is 0..1. On an HTML page, pos is"
-        " an offset from the layout. place takes {asset:\"path/to/image.png\", pos:[x,y]}: images only."
-        " A canvas drawn by hand has no objects to list.\n"
-        f"  POST {base}/api/live/place {{project, asset, near:\"<key>\" | at:[x,y,z], rot, scale, drop,"
-        " save} — asset: {\"builder\":\"src/assets.js#buildX\",\"args\":[{…}]} | {\"model\":\"<.glb>\"}"
-        " | {\"clone\":\"<key>\"} | {\"primitive\":\"box\",\"color\":\"#ff8800\"} | {\"id\":\"<asset"
-        " id>\"}. Without save it is a try the next reload removes; {remove:\"<id>\"} takes one out."
-        f" {base}/api/live/batch runs objects/edit/place/shot/watch in one call.\n"
-        "  SEE IT. Every edit and place answers with `look`: a before|after sheet (amber before, green"
-        " after) from ONE Studio camera framed on what changed — read look.sheet, not only the"
-        " numbers. look:\"front\"|\"side\"|\"back\"|\"top\"|\"player\"|false (default \"3q\"; a batch"
-        " takes one only when asked). look.drift = the game's own code put it straight back: change"
-        f" that code. POST {base}/api/live/shot {{project, target, angle}} frames one thing now; POST"
-        f" {base}/api/live/watch {{project, seconds, frames, input:[events], at_ms, target}} is real time:"
-        " frames plus findings (STILL, NO RESPONSE, moved in box …). `stale` on any answer = the page"
-        " runs older code than your files: POST /api/live/open {reload:true}. The person can watch your"
-        " tab live in the Engine window (Game tab → Agent's view).\n"
-        "  A saved edit applies in the Studio's tab. For the SHIPPED game, change the line `code`"
-        f" names, or copy {base}/studio-runtime.js beside it and run `await applyStudioEdits(sceneOrApp,"
-        " await loadStudioEdits())` after the world is built.\n"
-        f"  {base}/api/engine/assets?project=… lists the builders, table entries and model files;"
-        f" {base}/api/engine/asset-sheet?project=…&q=…&limit=12 draws them as ONE numbered picture,"
-        " a failed tile saying why."
-    )
-
-
-def _scene_on(cwd: str = "") -> bool:
-    """Wanted, and the live link it rides on is on and has a game to open."""
-    return bool(settings.get("cc_scene_edit", True)) and _live_on(cwd)
-
-
-def _new_game_note(cwd: str = "") -> str:
-    """A game started from an empty folder, wired for the Studio before its first line."""
-    base = _base_url()
-    parent = str(Path(cwd).parent).replace("\\", "/") if cwd else "<a folder>"
-    return (
-        "NEW GAME — this folder has no game yet. Start one that every Studio tool works on from the"
-        f" first minute: POST {base}/api/workspace/new-game {{\"name\":\"…\",\"engine\":\"three\"|"
-        f"\"playcanvas\",\"parent\":\"{parent}\"}} → {{path, files, dev, next}}. npm install runs in"
-        f" the background: poll GET {base}/api/workspace/new-game/status?path=<path> until done. It has"
-        " window.__game, saved edits applied before the first frame (src/studio-runtime.js), a review"
-        " action and targets, and serve.mjs; /api/live/open starts it. Build in src/assets.js: export"
-        " buildThing() returning a named group whose lowest point is y = 0; give every object a unique"
-        " name. A code edit reloads the open page by itself, so save:true the tries you keep first."
-        " Read its README.md."
-    )
-
-
-def _new_game_on(cwd: str = "") -> bool:
-    """Only where a game is likely to be started: a folder with no page and little else in it.
-
-    A research repo or an automation project has no page either, and has no use for the note; a
-    new project folder has a handful of files at most."""
-    if not settings.get("cc_new_game", True) or not cwd:
-        return False
-    try:
-        entries = [e for e in Path(cwd).iterdir() if not e.name.startswith(".")]
-    except OSError:
-        return False
-    return len(entries) <= 12 and not _has_renderable(cwd)
-
-
-def _code_tools_note() -> str:
-    """The code half: know a file is unchanged, check it, change it narrowly, run the suites."""
-    base = _base_url()
-    return (
-        "CODE TOOLS — check before you look, and before you trust.\n"
-        "  `curl '%s/api/tools/sha?path=<f>'` a file's sha256, size and line count WITHOUT its"
-        " contents: the cheap way to confirm what you read is still there.\n"
-        "  `curl '%s/api/tools/validate?path=<f>'` does it still hold together — Python by parse,"
-        " TypeScript by the project's own `tsc --noEmit -p tsconfig.json`.\n"
-        "  `POST %s/api/tools/edit {path, old, new, expect_sha}` replaces ONE exact unique span and"
-        " says at once whether it still parses. It refuses an anchor that appears twice or none,"
-        " refuses when the sha has moved under you, and rolls back a change that broke the parse.\n"
-        "  `POST %s/api/tools/tests {\"which\":\"all\"|\"frontend\"|\"backend\"|\"test:verts\"}`"
-        " runs the suites as a JOB and hands back an id; poll `/api/tools/job/<id>`. You get pass"
-        " and fail counts and the failing lines, never the whole log. `GET /api/tools/suites`"
-        " lists them." % (base, base, base, base)
-    )
-
-
-def _code_tools_on(cwd: str = "") -> bool:
-    return bool(settings.get("cc_code_tools", False))
-
-
-def _debugger_note(cwd: str = "") -> str:
-    """The one thing the Blender and Unity integrations structurally cannot offer."""
-    base = _base_url()
-    return (
-        "DEBUGGER — stop where it went wrong and read the variables.\n"
-        "`POST %s/api/live/debug {project, js, pause_on, lines, steps, depth}`. `pause_on`:"
-        " \"uncaught\" (default), \"all\", or \"none\" for breakpoints only. `lines` are 1-based"
-        " line numbers in YOUR OWN code. `steps` steps over that many statements after the first"
-        " stop, reporting each. You get the stack with real line numbers and, for the frame that"
-        " stopped, every LOCAL variable and its value — which is the answer to \"why is this vertex"
-        " NaN\" without adding a single log line and running again. The whole stop-and-inspect"
-        " happens inside the one request and the page is always resumed." % base
-    )
-
-
-def _debugger_on(cwd: str = "") -> bool:
-    return bool(settings.get("cc_debugger", False)) and _has_renderable(cwd)
-
-
-def _vertedit_note(cwd: str = "") -> str:
-    """The one thing Blender cannot do: a hand-moved vertex that survives the code re-running.
-
-    Short on purpose. The whole idea is one paragraph, and the detail is in forge-ops.md where it
-    costs nothing until an agent asks for it.
-    """
-    host = str(settings.get("host") or "127.0.0.1")
-    if host in ("0.0.0.0", "::"):
-        host = "127.0.0.1"
-    base = f"http://{host}:{settings.get('port') or 8777}"
-    return (
-        "EDIT MODE — move the VERTICES, and keep the move when the code runs again.\n"
-        "The Edit tab has a third mode beside Object and Pose: press Tab. Pick vertices, edges or"
-        " faces (1/2/3), drag with the gizmo. Moves are saved in the sidecar under TWO keys, never"
-        " an index: where the code put the vertex, and which corner it was plus a corners:faces"
-        " signature. A change elsewhere matches the place and restores it exactly; a change that"
-        " re-displaces that very vertex matches the signature instead and carries your offset onto"
-        " the code's new position; a change that alters the mesh's shape orphans the edit and says"
-        " so. Blender cannot do any of this — its mesh is stored, so it has nothing to rebuild"
-        " against.\n"
-        "  In code: `import('%s/forge-ops.js')` gives `applyVerts(root, edits.verts, report)`, plus"
-        " `vertKey`, `groupVerts`, `topoSig` and `restBuffer` to write moves yourself. Run it"
-        " BEFORE the modifier stack — hand-moved vertices are the base mesh, and a subdivide over"
-        " them is Blender's order too.\n"
-        "  A corner is not a vertex. Generated geometry duplicates: a box is 24 vertices for 8"
-        " corners, and moving one of three tears the surface. Everything within %s of a place"
-        " moves together, which is what `groupVerts` does for you. Detail: `curl %s/forge-ops.md`."
-        % (base, "1e-3", base)
-    )
-
-
-def _vertedit_on(cwd: str = "") -> bool:
-    """Wanted, and this project has something with a mesh in it."""
-    return bool(settings.get("cc_vertedit", False)) and _has_renderable(cwd)
-
-
-def _ops_on(cwd: str = "") -> bool:
-    """Wanted, and this project has something to model. No browser needed, so no machine check."""
-    return bool(settings.get("cc_ops", True)) and _has_renderable(cwd)
-
-
 def agent_notes_catalog(cwd: str = "") -> dict:
-    """Every note a session can be told, with its switch, its default, and what it costs per turn.
-
-    Measured live rather than remembered, so the Settings page shows the number a turn actually
-    pays today. `on` is the switch alone; `needs` says what else has to be true for the note to be
-    sent at all (a browser, a page to render, a generator installed). `default` is read from the
-    real defaults, so a fresh PC and this page can never disagree. `group` separates what the Studio
-    always sent from the forge things, which arrived later and have switches of their own."""
+    """Every note a session can be told, with its switch, its default, and what it costs per turn."""
     from .config import DEFAULT_SETTINGS as _D
 
     def size(fn) -> int:
@@ -1155,59 +622,28 @@ def agent_notes_catalog(cwd: str = "") -> dict:
         except Exception:
             return 0
 
-    def dflt(key: str, fb: bool) -> bool:
-        return bool(_D.get(key, fb))
+    def row(key, label, fb, fn, why):
+        default = bool(_D.get(key, fb))
+        return {"key": key, "label": label, "group": "studio", "default": default, "tokens": size(fn),
+                "why": why}
 
     rows = [
-        {"key": "studio_tools_prompt", "label": "Studio generators", "group": "studio", "default": dflt("studio_tools_prompt", False),
-         "tokens": size(_studio_note), "why": "The 2D and 3D generators behind the tabs, callable by curl.", "needs": "a generator tab switched on"},
-        {"key": "cc_web_tools", "label": "Blocked web pages and search", "group": "studio", "default": dflt("cc_web_tools", True),
-         "tokens": size(_web_note), "why": "A stealth fetch for pages that refuse robots, and a keyless search."},
-        {"key": "cc_graphify", "label": "Code graph", "group": "studio", "default": dflt("cc_graphify", True),
-         "tokens": size(_graphify_note), "why": "Where a symbol is and what calls it, from the live graph instead of grep."},
-        {"key": "cc_phases", "label": "Build phases panel", "group": "studio", "default": dflt("cc_phases", True),
-         "tokens": size(lambda: _phases_note("x")), "why": "The phase list beside the chat, kept current by the agent."},
-        {"key": "cc_review", "label": "Visual review", "group": "studio", "default": dflt("cc_review", False),
-         "tokens": size(lambda: _review_note(cwd)), "why": "Contact sheets of the running game at the size the player sees.", "needs": "a page a browser can open"},
-        {"key": "cc_live", "label": "Live game link", "group": "studio", "default": dflt("cc_live", False),
-         "tokens": size(lambda: _live_note(cwd)), "why": "Question and change the running game: the scene tree, console, perf, input.", "needs": "a page a browser can open"},
-        {"key": "cc_autolearn", "label": "Auto-learn skills", "group": "studio", "default": dflt("cc_autolearn", False),
-         "tokens": size(_autolearn_note), "why": "Bank reusable build patterns as skills while the agent works."},
-        {"key": "cc_blender_kiln", "label": "Blender kiln", "group": "studio", "default": dflt("cc_blender_kiln", False),
-         "tokens": size(_blender_kiln_note), "why": "The Blender MCP pipeline: source, generate, clean, texture, export."},
-        {"key": "cc_1m", "label": "1M context", "group": "studio", "default": dflt("cc_1m", True),
-         "tokens": size(lambda: _context_window_note("claude-fable-5-1[1m]")), "why": "Allows 1M context. Off limits new Claude sessions to 200k, including native 1M models."},
-        {"key": "cc_fable_efficient", "label": "Token economy", "group": "studio", "default": dflt("cc_fable_efficient", True),
-         "tokens": size(_efficiency_note), "why": "Act on what is known, do not re-derive, lead with the outcome, and batch shell commands so one round trip does the work of several. Claude models."},
-        {"key": "cc_force_plan", "label": "Force plan mode", "group": "studio", "default": dflt("cc_force_plan", False),
-         "tokens": size(_plan_note), "why": "Starts every conversation in plan mode. The plan note is sent while a session is in plan mode."},
-        {"key": "cc_memory", "label": "Memory", "group": "studio", "default": dflt("cc_memory", True),
-         "tokens": size(_memory_off_note), "why": "Off adds a short note that memory is not available; on costs nothing here."},
-        {"key": "cc_forge", "label": "Forge", "group": "forge", "default": dflt("cc_forge", True),
-         "tokens": size(_forge_note), "why": "Render asset code in a lit studio with numbers and a reference. Its own note: off, and the agent is never told it exists; the endpoint refuses too.",
-         "needs": "a browser, and a page to build for"},
-        {"key": "cc_animate", "label": "Animation review", "group": "forge", "default": dflt("cc_animate", False),
-         "tokens": size(lambda: _animate_note(cwd)), "why": "Run a cycle and photograph every frame on one fixed camera, with the feet measured against a ground that does not move. Says which foot floats or slides while planted, and when. Nothing else has this: Blender, Unity and Godot all hand back a screenshot and leave the judging to your eyes.",
-         "needs": "a page a browser can open"},
-        {"key": "cc_scene_edit", "label": "Scene edit for agents", "group": "forge", "default": dflt("cc_scene_edit", True),
-         "tokens": size(lambda: _scene_note(cwd)), "why": "The running game's objects as an agent's own tools: each object's key, world size and the code line that named it; move, turn, scale, hide and place the game's own assets, undo, and save a change to studio.edits.json. With the answer: does it float, sink or overlap. Without it an agent writes its own eval, and the move is gone at the next reload.",
-         "needs": "the live link, and a game a browser can open"},
-        {"key": "cc_new_game", "label": "New game template", "group": "forge", "default": dflt("cc_new_game", True),
-         "tokens": size(lambda: _new_game_note(cwd or "C:/x/new")), "why": "In a folder with no game yet, tells the agent it can start one that is Studio-ready from the first minute, instead of wiring its own screenshots and test pages.",
-         "needs": "a folder with no game in it yet"},
-        {"key": "cc_navigate", "label": "Navigate the running game", "group": "forge", "default": dflt("cc_navigate", False),
-         "tokens": size(lambda: _navigate_note(cwd)), "why": "Go to a place in the running game and look at it: a camera the Studio owns that the game's follow-camera cannot fight, the named things in view with distances, and locate — a screenshot the user pasted turned into a camera pose by rendering candidate views and scoring them. Blender, Unity and Godot have a free camera in their editor; none can be told 'go where this picture was taken'.",
-         "needs": "a game a browser can open"},
-        {"key": "cc_debugger", "label": "Debugger", "group": "forge", "default": dflt("cc_debugger", False),
-         "tokens": size(lambda: _debugger_note(cwd)), "why": "Stop asset code where it threw and read every local variable, with the real line numbers. Godot's MCP is the only other one with a debugger and it needs the Godot editor open; Blender's and Unity's cannot have one at all.",
-         "needs": "a page a browser can open"},
-        {"key": "cc_code_tools", "label": "Code tools and tests", "group": "studio", "default": dflt("cc_code_tools", False),
-         "tokens": size(_code_tools_note), "why": "A file's sha without reading it, a typecheck, a narrow edit that refuses when the file moved under you, and the test suites as a job with pass and fail counts."},
-        {"key": "cc_vertedit", "label": "Edit mode: the vertices", "group": "forge", "default": dflt("cc_vertedit", False),
-         "tokens": size(lambda: _vertedit_note(cwd)), "why": "Move vertices, edges and faces by hand, and keep the move when the code runs again. Blender cannot do this: its mesh is stored, so it has nothing to rebuild against.",
-         "needs": "a project with a mesh in it"},
-        {"key": "cc_ops", "label": "Mesh ops and modelling tools", "group": "forge", "default": dflt("cc_ops", True),
-         "tokens": size(_ops_note), "why": "The library: skin, subsurf, bevel, unwrap, bakes, heat weights, remesh, booleans, check(); Blender's chain in code (sculpt, decimate, smart materials in one texture set), whole hands on a grip, sweeps and rims."},
+        row("cc_agent_bridge", "Claude and GPT agents", True, _bridge_note,
+            "Tells Claude how to call Codex, and Codex how to call Claude."),
+        row("cc_web_tools", "Blocked web pages and search", True, _web_note,
+            "A stealth fetch for pages that refuse robots, and a keyless search."),
+        row("cc_graphify", "Code graph", True, _graphify_note,
+            "Where a symbol is and what calls it, from the live graph instead of grep."),
+        row("cc_phases", "Build phases panel", True, lambda: _phases_note("x"),
+            "The phase list beside the chat, kept current by the agent."),
+        row("cc_1m", "1M context", True, lambda: _context_window_note("claude-fable-5-1[1m]"),
+            "Allows 1M context. Off limits new Claude sessions to 200k."),
+        row("cc_fable_efficient", "Token economy", True, _efficiency_note,
+            "Act on what is known, lead with the outcome, and batch shell commands."),
+        row("cc_force_plan", "Force plan mode", False, _plan_note,
+            "Starts every conversation in plan mode."),
+        row("cc_memory", "Memory", True, _memory_off_note,
+            "Off adds a short note that memory is not available; on costs nothing here."),
     ]
     total = 0
     for r in rows:
@@ -1223,280 +659,6 @@ def agent_notes_catalog(cwd: str = "") -> dict:
     return {"notes": rows, "always": always, "style_tokens": style, "total": total + style}
 
 
-def _live_on(cwd: str = "") -> bool:
-    """On, possible, and worth sending — the same three questions the review harness asks."""
-    if not settings.get("cc_live", True):
-        return False
-    try:
-        from . import live
-        if not live.available()[0]:
-            return False
-    except Exception:
-        return False
-    return _has_renderable(cwd)
-
-
-def _review_note(cwd: str = "") -> str:
-    """System-prompt note injected when cc_review is on AND a browser is actually available.
-
-    An agent asked to judge a spell reaches for a headless browser and takes one screenshot. That
-    frame is wrong nearly every time — the effect peaks for ~200ms, the page load shows the menu,
-    the asset is 40px inside a 720p shot — and two runs never match, so nothing can be compared.
-    The note exists because the agent cannot discover the alternative on its own, and because
-    every agent that does not know about it silently spawns its own Chrome.
-
-    Gated on the browser being present for the same reason the generator note is gated on a
-    generator being switched on: describing a tool that cannot run wastes tokens and invites the
-    agent to try anyway."""
-    host = str(settings.get("host") or "127.0.0.1")
-    if host in ("0.0.0.0", "::"):
-        host = "127.0.0.1"
-    base = f"http://{host}:{settings.get('port') or 8777}/api/review"
-    # Forward slashes: the path is going inside JSON, where a Windows backslash is an escape.
-    proj = (cwd or "<the workspace folder>").replace("\\", "/")
-    return (
-        "VISUAL REVIEW: judge art, effects, characters and UI from a contact sheet — never from a "
-        "single screenshot.\n"
-        "One screenshot of a running game is the wrong frame nearly every time: an effect peaks "
-        "for about 200ms, a page load shows the menu, a 40px asset is invisible in a 720p shot, "
-        "and two runs never match so nothing can be compared. The Studio drives the page clock by "
-        "hand instead, so you get exactly the frames you ask for, identical every run, plus the "
-        "same row again at the size the player sees it, plus numbers.\n"
-        f"  curl -s -X POST {base}/render -H 'content-type: application/json' \\\n"
-        f"    -d '{{\"project\":\"{proj}\",\"mode\":\"scene\",\"label\":\"boss fight\","
-        "\"warmup_ms\":2500,\"times\":[0,200,500,900,1400]}'\n"
-        "Read `findings` and `metrics` FIRST — they catch a dead or static effect for no image "
-        "tokens at all. Then Read the `sheet` path as an image. `peak` is the busiest frame at "
-        "full resolution; open it only when the sheet raises a question about craft.\n"
-        "Two coverage numbers, and picking the wrong one is the usual mistake. `fill` is how much "
-        "of the frame is DRAWN, measured against the page's own backdrop \u2014 read it to judge a "
-        "scene, a character or a layout. `ink` is how much CHANGED against a plate \u2014 read it "
-        "to judge an effect. On a still camera `ink` is near zero however good the picture "
-        "is, because the plate absorbs the whole world; a `STILL SCENE` finding says exactly "
-        "that, and it is not a bug in the game.\n"
-        "mode \"scene\" loads the real game and needs no setup — use it for \"does this read in "
-        "play\". To get past a title screen add "
-        "\"input\":[{\"at\":-400,\"type\":\"key\",\"key\":\" \",\"code\":\"Space\","
-        "\"keyCode\":32}] — a negative \"at\" fires during warm-up.\n"
-        f"mode \"isolate\" judges ONE asset on a clean backdrop. It reads {proj}/review/targets.js:\n"
-        "  export const targets = [{ name: 'frostbolt', mount(root, ctx) { /* draw into root at "
-        "ctx.width x ctx.height, honour ctx.pixelRatio */ } }]\n"
-        "Write that file once; every later review reuses it. GET /api/review/targets lists them.\n"
-        "An effect that only plays when something triggers it needs firing FIRST, or you review an "
-        "empty scene: \"js\":\"pc.app.fire('vfx:cast')\" runs any expression and needs nothing from "
-        "the game, or \"action\":\"fireball\" calls a name the game registered on "
-        "window.__review.actions (GET /api/review/actions lists them). Add \"auto_times\":true to "
-        "find the peak instead of guessing it, \"auto_plate\":true for honest coverage numbers, "
-        "\"clip\":true for a video the USER can watch, and \"session\":\"<name>\" to keep the tab "
-        "warm while you iterate (0.4s a run instead of 1.4s).\n"
-        "\"quality\" is \"draft\" | \"normal\" | \"high\".\n"
-        "Do not launch your own browser and do not take ad-hoc screenshots to judge art — one "
-        "headless Chrome is already running and shared."
-    )
-
-
-# "Does this project have anything a browser could open?" — cached, because a session
-# respawns often and this must never be felt as a pause before a turn.
-_PAGE_TTL = 120.0
-_page_cache: dict[str, tuple[float, bool]] = {}
-
-
-def _has_renderable(cwd: str) -> bool:
-    """Is there a page in here at all?
-
-    A backend, a research folder or a notes repo can never use the review harness, and the note
-    is ~700 tokens — measured. It used to be sent to every project on the machine because the
-    only gate was "is Chrome installed", which says nothing about the project.
-
-    Deliberately bounded and early-exiting: the FIRST .html wins, directories are read at most
-    two deep, and the scan gives up long before a big tree could be felt at spawn time.
-    """
-    if not cwd:
-        return True                     # nothing to judge on — do not silently withhold it
-    now = time.time()
-    hit = _page_cache.get(cwd)
-    if hit and now - hit[0] < _PAGE_TTL:
-        return hit[1]
-    found = False
-    try:
-        root = Path(cwd)
-        from . import dev_server
-        from .workspace import _ENTRY_SKIP
-        if dev_server.script_for(root):          # an npm dev script serves SOMETHING
-            found = True
-        else:
-            reads = 0
-            stack = [(root, 0)]
-            while stack and reads < 60 and not found:
-                d, depth = stack.pop()
-                reads += 1
-                try:
-                    for e in d.iterdir():
-                        if e.is_dir():
-                            if depth < 2 and not e.name.startswith(".") and e.name.lower() not in _ENTRY_SKIP:
-                                stack.append((e, depth + 1))
-                        elif e.suffix.lower() in (".html", ".htm"):
-                            found = True
-                            break
-                except OSError:
-                    continue
-    except Exception:
-        found = True                    # never let a probe failure remove a working feature
-    _page_cache[cwd] = (now, found)
-    return found
-
-
-def _review_on(cwd: str = "") -> bool:
-    """Three halves now: the user wants it, this machine can render it, and this PROJECT has
-    something to render. The third is what stops a backend repo paying for a games tool."""
-    if not settings.get("cc_review", False):
-        return False
-    try:
-        from . import review
-        if not review.available()[0]:
-            return False
-    except Exception:
-        return False
-    return _has_renderable(cwd)
-
-
-def _blender_kiln_note() -> str:
-    """System-prompt note injected only when cc_blender_kiln is on.
-
-    The skill lives at ~/.claude/skills/blender-kiln and Claude Code loads it on its own; what
-    this note adds is the local truth the skill cannot know — which of its backends actually
-    exist on THIS machine. Without that it assumes a HuggingFace Space and re-downloads models
-    that are already here.
-
-    Off by default on purpose. The Blender half of the skill is driven through mcp__blender__*
-    tools, which do not exist unless Blender is open with the MCP addon listening on :9876 and a
-    `blender` MCP server is registered with the CLI. Announcing a skill Claude cannot drive is
-    worse than silence: it plans around tools that will not resolve and fails mid-task.
-    """
-    if not _kiln_skill():
-        # The skill is a separate download, not part of the Studio. Announcing a pipeline whose
-        # instructions are not on the machine sends the agent after a skill that will never
-        # resolve, so say the one useful thing instead.
-        return (
-            "BLENDER-KILN: the `kiln` skill is switched on but is NOT installed on this PC. "
-            "Install it into ~/.claude/skills/blender-kiln, or turn the switch off in "
-            "Settings -> Planning & review. Until then use the forge and gltf-transform for 3D "
-            "work, and say the kiln is unavailable rather than pretending it ran."
-        )
-    return (
-        "BLENDER-KILN is installed (skill name: `kiln`) — a 3D asset pipeline: brief, source, "
-        "import, cleanup, texture, optimize, export GLB. Reach for it for 3D asset production, "
-        "not for ordinary code work.\n"
-        "What is on THIS machine, checked just now — prefer these over the skill's cloud "
-        "defaults, and do not plan around the ones marked missing:\n"
-        + "".join("  - %s\n" % line for line in _kiln_facts()) +
-        "The mcp__blender__* tools only exist while Blender is open with the MCP addon on :9876. "
-        "Check before you plan around them; if they are missing, say so and use the Bash/"
-        "gltf-transform path instead of pretending the pipeline ran."
-    )
-
-
-_KILN_TTL = 120.0
-_kiln_cache: tuple = (0.0, [])
-
-
-def _kiln_skill() -> bool:
-    """Is the kiln skill on this PC? It is a separate download, not part of the Studio."""
-    try:
-        return (claude_home() / "skills" / "blender-kiln" / "SKILL.md").is_file()
-    except OSError:
-        return False
-
-
-def _blender_exe() -> str:
-    """Blender, wherever this PC put it. Settings first, then PATH, then the usual folders."""
-    want = ((settings.get("tools") or {}).get("blender_path") or "blender").strip()
-    if want and Path(want).is_file():
-        return want
-    found = shutil.which(want or "blender")
-    if found:
-        return found
-    best = ""
-    for base in ("C:/Program Files/Blender Foundation", "C:/Program Files (x86)/Blender Foundation",
-                 str(Path.home() / "Applications"), "/Applications", "/usr/share/blender"):
-        try:
-            d = Path(base)
-            if not d.is_dir():
-                continue
-            for sub in sorted(d.iterdir(), reverse=True):     # newest version folder first
-                exe = sub / ("blender.exe" if os.name == "nt" else "blender")
-                if exe.is_file():
-                    best = str(exe)
-                    break
-        except OSError:
-            continue
-        if best:
-            break
-    return best
-
-
-def _hunyuan_models() -> list:
-    """Hunyuan3D weights sitting in the local ComfyUI, by file name. Empty means: not downloaded."""
-    try:
-        from .services import _detect_comfyui
-        _cmd, where = _detect_comfyui(None)
-    except Exception:
-        where = ""
-    if not where:
-        return []
-    out = []
-    try:
-        models = Path(where) / "models"
-        for sub in ("checkpoints", "diffusion_models", "unet", "diffusers"):
-            d = models / sub
-            if not d.is_dir():
-                continue
-            for f in d.iterdir():
-                if "hunyuan3d" in f.name.lower():
-                    out.append(f.name)
-    except OSError:
-        pass
-    return sorted(set(out))[:4]
-
-
-def _kiln_facts() -> list:
-    """One line per backend, saying what is here rather than what was here when this was written.
-
-    THE NOTE USED TO ASSERT ALL THREE. It named a Blender version, a CLI and two checkpoint files
-    that happened to be on the machine it was written on, and every agent on every other machine
-    was told the same thing. A tool that is announced and then absent is worse than one that was
-    never mentioned: the plan is already built around it by the time it fails.
-    """
-    global _kiln_cache
-    now = time.time()
-    if _kiln_cache[1] and now - _kiln_cache[0] < _KILN_TTL:
-        return _kiln_cache[1]
-    out = []
-
-    weights = _hunyuan_models()
-    if weights:
-        out.append("Hunyuan3D locally through ComfyUI (%s). Do NOT fall back to a HuggingFace "
-                   "Space and do NOT re-download weights." % ", ".join(weights))
-    else:
-        out.append("Hunyuan3D weights: NOT on this PC. Local image-to-3D needs ComfyUI with the "
-                   "Hunyuan3D models installed — say so rather than downloading gigabytes.")
-
-    gltf = ((settings.get("tools") or {}).get("gltf_transform_cmd") or "gltf-transform").strip()
-    if shutil.which(gltf):
-        out.append("gltf-transform CLI for decimation and web-shrinking (`%s`)." % gltf)
-    else:
-        out.append("gltf-transform: NOT installed (`npm i -g @gltf-transform/cli` adds it).")
-    if shutil.which("gltfpack"):
-        out.append("gltfpack is installed.")
-
-    exe = _blender_exe()
-    out.append(("Blender at '%s'." % exe) if exe
-               else "Blender: NOT found on this PC, so the mcp__blender__* half cannot run.")
-
-    _kiln_cache = (now, out)
-    return out
-
-
 def _web_note() -> str:
     """One short note, the same for a session and for a subagent.
 
@@ -1509,7 +671,7 @@ def _web_note() -> str:
     What the model actually needs: the symptom, the endpoint, and not to give up. Everything else
     (which tier won, how `tried` reads, the token cost of a big page) is in the response itself.
     """
-    base = "http://127.0.0.1:8777/api/web"
+    base = "http://127.0.0.1:8778/api/web"
     return (
         "BLOCKED WEB PAGE? A 403, or a page whose text is 'Just a moment…' / 'verify you are "
         "human', means the site refuses robots — not that it is down. The Studio has a stealth "
@@ -1530,7 +692,7 @@ def _graphify_note() -> str:
     host = str(settings.get("host") or "127.0.0.1")
     if host in ("0.0.0.0", "::"):
         host = "127.0.0.1"
-    base = f"http://{host}:{settings.get('port') or 8777}/api/graphify/query"
+    base = f"http://{host}:{settings.get('port') or 8778}/api/graphify/query"
     return (
         "GRAPHIFY — USE IT FIRST, BEFORE ANY GREP OR GLOB, TO LOCATE CODE.\n"
         "This project has a live code knowledge-graph that the Studio keeps current in the background. "
@@ -1575,7 +737,7 @@ def _graphify_subagent_note(cwd: str = "") -> str:
     host = str(settings.get("host") or "127.0.0.1")
     if host in ("0.0.0.0", "::"):
         host = "127.0.0.1"
-    base = f"http://{host}:{settings.get('port') or 8777}/api/graphify/query"
+    base = f"http://{host}:{settings.get('port') or 8778}/api/graphify/query"
     root = cwd or "<the absolute path of the project you are working in>"
     return (
         "LOCATING CODE: this project has a code knowledge-graph. Query it BEFORE grepping or "
@@ -1587,51 +749,6 @@ def _graphify_subagent_note(cwd: str = "") -> str:
         "Grep is still correct for literal text (an error string, a TODO, a config value); the "
         "graph indexes SYMBOLS. If the query reports no graph yet, grep instead."
     )
-
-
-def _engine_subagent_notes(cwd: str = "") -> list:
-    """The engine notes a subagent of this workspace could be given, in the order they are sent,
-    each only when its own switch is on and the workspace can use it."""
-    out = []
-    if _live_on(cwd):
-        out.append(_live_note(cwd))
-    if _forge_on(cwd):
-        out.append(_forge_note())
-    if _ops_on(cwd):
-        out.append(_ops_note())
-    if _vertedit_on(cwd):
-        out.append(_vertedit_note(cwd))
-    if _debugger_on(cwd):
-        out.append(_debugger_note(cwd))
-    if _animate_on(cwd):
-        out.append(_animate_note(cwd))
-    if _navigate_on(cwd):
-        out.append(_navigate_note(cwd))
-    # A subagent sent to lay out a level is exactly the one that must not write its own eval.
-    if _scene_on(cwd):
-        out.append(_scene_note(cwd))
-    if _code_tools_on(cwd):
-        out.append(_code_tools_note())
-    return out
-
-
-def _engine_pointer_note(cwd: str = "") -> str:
-    """What a subagent gets in place of the engine notes (cc_engine_subagents off): where they are.
-
-    A subagent's prompt is not shared with the parent's cache, so every note in it is paid in full
-    by every agent of a fan-out. The engine notes were ~11k of the 13k chars a STUDIO subagent got,
-    and most subagents search code or read files. This line costs ~70 tokens; the one agent that
-    needs the engine reads the full notes with one call."""
-    host = str(settings.get("host") or "127.0.0.1")
-    if host in ("0.0.0.0", "::"):
-        host = "127.0.0.1"
-    base = f"http://{host}:{settings.get('port') or 8777}"
-    proj = (cwd or "").replace("\\", "/")
-    tools = " The same calls are also the mcp__studio__* tools (ToolSearch loads them)." if _mcp_on() else ""
-    return ("STUDIO ENGINE: this workspace has the Studio engine (the live game link, the forge and "
-            "scene edit). If your task needs the running game or an asset built or rendered, read "
-            f"its notes first: curl -s --get {base}/api/settings/engine-notes --data-urlencode "
-            f"'cwd={proj}'. Never start your own browser for it.{tools}")
 
 
 def _subagent_cache_note() -> str:
@@ -1677,39 +794,11 @@ def _subagent_cache_note() -> str:
 
 
 def _browser_rule_note() -> str:
-    """Two facts every agent needs about browsers, and nothing else.
-
-    This exists because the opposite was tried. The full visual-review note is ~697 tokens and a
-    subagent prompt is not shared with the parent's cache, so a ten-agent fan-out paid ~7k for a
-    harness most of them never used — and it was switched off for subagents to save exactly that.
-
-    The saving cost more than it saved. Not knowing a shared browser existed, three agents each
-    built their own screenshot pipeline, and one of them opened with `taskkill /IM chrome.exe`,
-    which kills every Chrome on the machine. They then killed each other's browsers, and the
-    user's, about twenty times in an afternoon, and re-took the failed shots each time.
-
-    So this is the 139-token version: the rule, and the one-line alternative that makes the rule
-    easy to follow. Sent to every subagent unconditionally, because a fan-out is exactly the
-    situation in which it matters and exactly the one where nobody remembers to pass it on.
-    """
-    host = str(settings.get("host") or "127.0.0.1")
-    if host in ("0.0.0.0", "::"):
-        host = "127.0.0.1"
-    port = settings.get("port") or 8777
+    """One rule every agent needs: stop only the browsers you started."""
     return (
-        "SHARED BROWSER: a headless Chrome is already running on this machine and other agents "
-        "may be using it right now. NEVER kill browsers by name — taskkill /IM, pkill, killall, "
-        "Stop-Process -Name — that kills the user's own browser with every tab they had open, "
-        "and every other agent's mid-screenshot. Stop only what you started, by pid. "
-        # Measured on this machine: forcing software cost 25 of 32 cores rendering one 3D scene,
-        # with the GPU idle. `--enable-unsafe-swiftshader` alone is the right flag — it PERMITS
-        # a fallback when no GPU is usable, which is what stops a 3D shot coming back black.
-        "If you launch a browser yourself, never pass --use-angle=swiftshader: it FORCES software "
-        "rendering (measured here at 11x slower, and 25 of 32 cores on one 3D page). Pass only "
-        "--enable-unsafe-swiftshader, which permits a fallback without demanding one. For a "
-        "screenshot use the shared browser, which needs nothing launched or cleaned up:\n"
-        f"  curl -s -X POST http://{host}:{port}/api/review/render -H 'content-type: application/json' "
-        "-d '{\"project\":\"<abs path>\",\"mode\":\"scene\",\"times\":[0,500,1200]}'"
+        "BROWSERS: NEVER kill browsers by name - taskkill /IM, pkill, killall, Stop-Process -Name - "
+        "that kills the user's own browser with every tab, and every other agent's. Stop only what "
+        "you started, by pid."
     )
 
 
@@ -1853,23 +942,6 @@ def _apply_1m(model: str, one_m: Optional[bool] = None) -> str:
     if "opus" in low:
         return f"{m}[1m]"
     return m
-
-
-def _gemini_env() -> dict[str, str]:
-    """Hand the Studio's Gemini key (Settings > Keys) to the Gemini CLI.
-
-    Headless `gemini -p` exits at once with "Please set an Auth method" when it has no
-    ~/.gemini/settings.json and no GEMINI_API_KEY. NANOBANANA_API_KEY is the name the
-    nanobanana extension reads first (it takes an API key only, no Google login). A key
-    already in the environment wins."""
-    try:
-        from . import keychain
-        key = keychain.get_key("gemini")
-    except Exception:
-        key = None
-    if not key:
-        return {}
-    return {k: os.environ.get(k) or key for k in ("GEMINI_API_KEY", "NANOBANANA_API_KEY")}
 
 
 def _claude_context_env(one_m: Optional[bool] = None) -> dict[str, str]:
@@ -2151,19 +1223,13 @@ def _claude_args(exe: str, message: str, session_id: Optional[str], model: str,
     if not mission.alt_prefix(project_id):
         args += ["--agents", json.dumps(_STUDIO_SUBAGENTS)]
         notes.append(_SUBAGENT_ROUTING_NOTE)
-    # Two conditions, and the second is the one that was missing: the note only exists when a
-    # generator is actually switched on. Turning the tabs off used to hide the buttons while
-    # still telling the agent the API was there.
-    if settings.get("studio_tools_prompt", True) and plugins.generation_available():
-        notes.append(_studio_note(project_id))
+    notes.append(_studio_note(project_id))
+    if settings.get("cc_agent_bridge", True):
+        notes.append(_bridge_note("claude"))
     if web_tools.enabled():
         notes.append(_web_note())
-    if settings.get("cc_autolearn"):
-        notes.append(_autolearn_note())
     if settings.get("cc_graphify"):
         notes.append(_graphify_note())
-    if settings.get("cc_blender_kiln"):
-        notes.append(_blender_kiln_note())
     if not settings.get("cc_memory", True):
         notes.append(_memory_off_note())
     win_note = _context_window_note(model, one_m)   # model carries [1m]; one_m is the conversation's
@@ -2224,10 +1290,9 @@ def _claude_stream_args(exe: str, session_id: Optional[str], model: str,
             args += ["--settings", str(_btw_settings_file(project_id))]
         except Exception:
             pass
-    # The Studio engine as MCP tools, beside the notes (see mcp_engine.py). One small file per
-    # project names the stdio server; the CLI starts it for this session and every subagent.
+    # Optional MCP servers of the user's own (extra_mcp.py).
     from .extra_mcp import servers as extra_servers
-    if project_id and (_mcp_on() or extra_servers(cwd)):
+    if project_id and extra_servers(cwd):
         try:
             args += ["--mcp-config", str(_mcp_config_file(project_id, cwd))]
         except Exception:
@@ -2246,53 +1311,16 @@ def _claude_stream_args(exe: str, session_id: Optional[str], model: str,
     if not mission.alt_prefix(project_id):
         args += ["--agents", json.dumps(_STUDIO_SUBAGENTS)]
         notes.append(_SUBAGENT_ROUTING_NOTE)
-    # Two conditions, and the second is the one that was missing: the note only exists when a
-    # generator is actually switched on. Turning the tabs off used to hide the buttons while
-    # still telling the agent the API was there.
-    if settings.get("studio_tools_prompt", True) and plugins.generation_available():
-        notes.append(_studio_note(project_id))
+    notes.append(_studio_note(project_id))
+    if settings.get("cc_agent_bridge", True):
+        notes.append(_bridge_note("claude"))
     if web_tools.enabled():
         notes.append(_web_note())
-    if settings.get("cc_autolearn"):
-        notes.append(_autolearn_note())
     if settings.get("cc_graphify"):
         notes.append(_graphify_note())
-    if settings.get("cc_blender_kiln"):
-        notes.append(_blender_kiln_note())
     if settings.get("cc_phases", True) and project_id:
         notes.append(_phases_note(project_id))
-    if _review_on(cwd):
-        notes.append(_review_note(cwd))
-    else:
-        # The full note already carries the rule and the endpoint. Where it is NOT sent — a
-        # project with no page to render — the two-line version still goes, because the danger
-        # is not about reviewing art: it is about one process killing every browser on the box.
-        notes.append(_browser_rule_note())
-    # Independent of the review harness on purpose. They answer different questions — one shows
-    # the picture, the other says why — and turning off the expensive one should not remove the
-    # cheap one.
-    if _live_on(cwd):
-        notes.append(_live_note(cwd))
-    # The forge is a note of its own with its own switch: off means an agent is never told it exists.
-    if _forge_on(cwd):
-        notes.append(_forge_note())
-    # The toolbox stands apart from the live link: it needs no browser, only asset code to write.
-    if _ops_on(cwd):
-        notes.append(_ops_note())
-    if _vertedit_on(cwd):
-        notes.append(_vertedit_note(cwd))
-    if _debugger_on(cwd):
-        notes.append(_debugger_note(cwd))
-    if _animate_on(cwd):
-        notes.append(_animate_note(cwd))
-    if _navigate_on(cwd):
-        notes.append(_navigate_note(cwd))
-    if _scene_on(cwd):
-        notes.append(_scene_note(cwd))
-    if _new_game_on(cwd):
-        notes.append(_new_game_note(cwd))
-    if _code_tools_on(cwd):
-        notes.append(_code_tools_note())
+    notes.append(_browser_rule_note())
     if permission_mode == "plan":
         notes.append(_plan_note())
     if not settings.get("cc_memory", True):
@@ -2351,16 +1379,6 @@ def _claude_stream_args(exe: str, session_id: Optional[str], model: str,
     # "could not access" instead of reading the page.
     if web_tools.enabled():
         sub_notes.append(_web_note())
-    if settings.get("cc_review_subagents") and _review_on(cwd):
-        sub_notes.append(_review_note(cwd))
-    # The engine notes were the heavy part of every subagent's prompt: live link, forge, navigate
-    # and scene edit alone were ~11k of the 13k chars each subagent paid, and most subagents grep
-    # and read. Off by default: one line says what is there and where the full notes are, and the
-    # agent that needs the engine reads them (GET /api/settings/engine-notes). On: the full notes
-    # again. Settings -> Planning & review -> "...and give subagents the engine notes".
-    eng = _engine_subagent_notes(cwd)
-    if eng:
-        sub_notes.extend(eng if settings.get("cc_engine_subagents", False) else [_engine_pointer_note(cwd)])
     if sub_notes:
         args += ["--append-subagent-system-prompt", "\n\n".join(sub_notes)]
     if notes:
@@ -3027,31 +2045,11 @@ def _live_reader(live: "_Live") -> None:
 
 # Alternate engines: the SAME claude CLI pointed at a vendor's Anthropic-compatible endpoint.
 # Adding one is data, not code — the streaming/feed/live/btw pipeline is reused verbatim.
-_ALT_ENGINES = {
-    mission.KIMI_PREFIX: {
-        "key": "moonshot", "base": "https://api.moonshot.ai/anthropic", "vendor": "Moonshot AI",
-        "setting": "kimi_model", "default_model": "kimi-k3", "home": mission.kimi_home,
-    },
-    mission.QWEN_PREFIX: {
-        "key": "dashscope", "base": "https://dashscope-intl.aliyuncs.com/apps/anthropic",
-        "vendor": "Alibaba Cloud", "setting": "qwen_model",
-        "default_model": "qwen3.8-max", "home": mission.qwen_home,
-    },
-}
+_ALT_ENGINES: dict[str, dict] = {}      # Light runs no alternate engine
 
 
 def _alt_engine(prefix: str) -> dict:
-    """Engine spec for a prefix — built-in first, then whatever the user added in
-    Settings → Models. Raises KeyError for an unknown prefix, like the dict it replaced."""
-    spec = _ALT_ENGINES.get(prefix)
-    if spec:
-        return spec
-    from . import chat_providers
-    spec = chat_providers.engines().get(prefix)
-    if not spec:
-        raise KeyError(prefix)
-    dirname = str(spec["home_dirname"])
-    return {**spec, "home": lambda d=dirname: mission._alt_home(d)}
+    return _ALT_ENGINES[prefix]
 
 
 def _alt_model(prefix: str, model: str) -> str:
@@ -3122,39 +2120,9 @@ def _alt_env(prefix: str, model: str) -> dict:
     return env
 
 
-def _kimi_env(model: str) -> dict:   # kept for existing call sites
-    return _alt_env(mission.KIMI_PREFIX, model)
-
-
-# chat-agent id -> (session-universe prefix, keychain key, message when that key is missing)
-_ALT_AGENTS = {
-    "kimi": (mission.KIMI_PREFIX, "moonshot",
-             "Kimi K3 needs a Moonshot API key — add it in Settings → API Keys → "
-             "'Moonshot / Kimi' (get one at platform.moonshot.ai)."),
-    "qwen": (mission.QWEN_PREFIX, "dashscope",
-             "Qwen needs a DashScope API key — add it in Settings → API Keys → "
-             "'Alibaba DashScope / Qwen' (get one at dashscope-intl.console.aliyun.com)."),
-}
-
-
 def alt_agent(agent_id: str) -> Optional[tuple[str, str, str]]:
-    """(session-universe prefix, keychain key, 'add a key' message) for an alternate
-    engine — built-in or user-added — or None if this id is not one.
-
-    A local OpenAI-protocol engine needs no key at all, so it reports no requirement.
-    """
-    built = _ALT_AGENTS.get(agent_id)
-    if built:
-        return built
-    from . import chat_providers
-    p = chat_providers.get(agent_id)
-    if not p:
-        return None
-    local = str(p.get("base_url", "")).startswith(("http://127.0.0.1", "http://localhost", "http://0.0.0.0"))
-    need = "" if local else (
-        f"{p.get('name') or agent_id} needs an API key — add it in Settings → Models → "
-        f"{p.get('name') or agent_id}" + (f" (get one at {p['key_url']})" if p.get("key_url") else "."))
-    return (chat_providers.prefix(agent_id), chat_providers.key_name(agent_id), need)
+    """(session prefix, keychain key, message) of an alternate engine. Light has none."""
+    return None
 
 
 _BTW_CARRY_MAX_AGE = 1800.0   # don't resurrect a note older than 30 min (stale crash leftover)
@@ -3358,10 +2326,6 @@ def _spawn_live(project_id: str, args: list[str], cwd: str, sig: tuple,
     # --append-subagent-system-prompt is gated behind this flag in the CLI; without it the
     # subagent instruction is silently ignored.
     env = {**os.environ, "ASSET_STUDIO_CC": "1", "CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT": "1"}
-    # A forge build through the Studio's MCP tool can take minutes; the CLI's own tool timeout
-    # would cut it off first. Only when the MCP server is on, and never over the user's own value.
-    if _mcp_on() and "MCP_TOOL_TIMEOUT" not in env:
-        env["MCP_TOOL_TIMEOUT"] = "900000"
     # The phase tools (TaskCreate/TaskUpdate) ship to Haiku only by default — measured on 2.1.235,
     # an Opus 5 or Sonnet 5 session is handed no phase tool of any kind, which is why the Phases
     # panel sat empty on every workspace. This flag restores them for every model (verified: opus
@@ -3371,7 +2335,6 @@ def _spawn_live(project_id: str, args: list[str], cwd: str, sig: tuple,
         env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
     # The agent's own Bash inherits this, so a `gemini -p` it launches as a subagent (shown by
     # cli_agents) has the Studio's Gemini key and does not stop at "Please set an Auth method".
-    env.update(_gemini_env())
     alt = mission.alt_prefix(project_id)
     if alt:
         env.update(_alt_env(alt, str(sig[2]) if len(sig) > 2 else "default"))
@@ -4155,30 +3118,12 @@ _BTW_DIR = DATA_DIR / "btw"
 _MCP_DIR = DATA_DIR / "mcp"
 
 
-def _mcp_on() -> bool:
-    """Settings -> Studio engine -> "Studio tools over MCP". On unless switched off."""
-    return settings.get("cc_mcp", True) is not False
-
-
 def _mcp_config_file(project_id: str, cwd: str = "") -> Path:
-    """(Re)write the --mcp-config file naming the Studio's own stdio server for one project.
-
-    The server is a plain script under this backend's Python (standard library only), told where
-    the backend is and which folder the session works in. What it lists is decided by the backend
-    at /api/mcp/catalog, with the same switches as the notes, so this file never changes shape."""
-    _MCP_DIR.mkdir(parents=True, exist_ok=True)
-    script = Path(__file__).resolve().parent / "mcp_engine.py"
-    cfg = {"mcpServers": {"studio": {
-        "type": "stdio", "command": sys.executable, "args": [str(script)],
-        "env": {"STUDIO_BASE": _base_url(), "STUDIO_CWD": str(cwd or ""),
-                "STUDIO_FEED": str(project_id or ""), "PYTHONIOENCODING": "utf-8"},
-    }}}
+    """(Re)write the --mcp-config file that names the user's own extra MCP servers."""
     from .extra_mcp import servers as extra_servers
-    if not _mcp_on():
-        cfg["mcpServers"].pop("studio", None)
-    cfg["mcpServers"].update(extra_servers(cwd))
+    _MCP_DIR.mkdir(parents=True, exist_ok=True)
     path = _MCP_DIR / f"{project_id}.json"
-    text = json.dumps(cfg, indent=1)
+    text = json.dumps({"mcpServers": extra_servers(cwd)}, indent=1)
     try:
         if path.read_text(encoding="utf-8") == text:
             return path
@@ -4373,9 +3318,8 @@ def _note_sig(one_m: Optional[bool] = None) -> tuple:
     `one_m` is the CONVERSATION's window (D6). It occupies the SAME SLOT the live `cc_1m` switch
     used to, and that is deliberate — see below.
     """
-    keys = ("cc_forge", "cc_live", "cc_ops", "cc_review", "cc_graphify", "cc_web_tools",
-            "cc_phases", "cc_memory", "cc_blender_kiln", "cc_fable_efficient",
-            "studio_tools_prompt")
+    keys = ("cc_agent_bridge", "cc_graphify", "cc_web_tools", "cc_phases", "cc_memory",
+            "cc_fable_efficient")
     # THE 1M SLOT STAYED, BUT STOPPED TRACKING THE GLOBAL SWITCH (D6, 2026-11-16). Reading the
     # setting here made it a respawn trigger for no benefit: the window is a property of the
     # CONVERSATION now (`mission.remember_window`), so moving the switch changes the next new chat
@@ -4946,10 +3890,6 @@ def send(
     if command:
         steer = True
         message = message[command.end():]
-    # /gamemodel: the Studio Engine's art tools, for this one request only (model_cmd.py). Taken
-    # off here, so no engine reads it as a command of its own.
-    from . import model_cmd
-    message, _ = model_cmd.apply(message)
     if steer:
         if agent not in ("claude", "codex"):
             return {"ok": False, "error": "Steer is available for Claude and Codex.", "agent": agent}
@@ -5188,7 +4128,6 @@ def send(
             # same gate as the streaming path, or the subagent instruction is dropped here
             env={**os.environ, "CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT": "1",
                  **(_claude_context_env(one_m) if agent == "claude" else {}),
-                 **(_gemini_env() if agent == "gemini" else {}),
                  **({"CLAUDE_CODE_ENABLE_TODO_TOOLS": "1"} if settings.get("cc_phases", True) else {})},
         )
     except Exception as e:

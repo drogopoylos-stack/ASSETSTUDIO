@@ -345,8 +345,6 @@ def _engine_words() -> dict[str, str]:
     for e in engines.ALL:
         out[e.id.lower()] = e.id
         out[e.name.lower()] = e.id
-    out["deepseek"] = engines.DEEPSEEK.id        # nobody types "deepseek-harness" on a phone
-    out["dsh"] = engines.DEEPSEEK.id
     try:
         from . import mission
         for pfx in mission.alt_homes():
@@ -381,7 +379,7 @@ def _engine_target(agent: str, bare: str) -> dict:
 
 def _address(text: str) -> tuple[Optional[dict], str]:
     """A message that NAMES where it goes, so a turn can be STARTED from the phone without
-    replying to anything: "@codex add a jump" and "in Asset Studio ask deepseek for the weather"
+    replying to anything: "@codex add a jump" and "in Asset Studio ask codex for the weather"
     both land. The project is matched against the names of the open workspaces.
 
     It only wins when it is unambiguous: a project is named, or an engine is written with an "@".
@@ -446,7 +444,7 @@ _HELP = (
     "• **reply** to one of my messages: that same agent gets your text, and a turn that is "
     "still running is steered\n"
     "• `@codex add a jump to the player`: that engine, in the project it last wrote about\n"
-    "• `in <project> ask deepseek for the weather tonight`: names the project and the engine, "
+    "• `in <project> ask codex for the weather tonight`: names the project and the engine, "
     "and starts the turn even when nothing is running\n"
     "• a photo on your message is given to the agent as an image\n"
     "• `/projects` the workspaces · `/status` what is working · `/stop` cancel the turn you "
@@ -467,7 +465,7 @@ def _command(word: str, tgt: Optional[dict]) -> bool:
         except Exception:
             rows = []
         _post("**Workspaces**\n" + ("\n".join(rows) or "none are open")
-              + "\n_write: in <name> <what to do>, and name @claude, @codex or @deepseek_")
+              + "\n_write: in <name> <what to do>, and name @claude, @codex_")
         return True
     if word in ("/status", "/s"):
         rows = []
@@ -535,14 +533,6 @@ def _images(feed: str, text: str, since: float) -> tuple[list[tuple[str, bytes]]
     if not bool(settings.get("remote_images", True)):
         return [], []
     paths: list[str] = []
-    try:
-        from . import delegates
-        for c in delegates.cards(feed):
-            out = str(c.get("output_file") or "")
-            if out and not c.get("running") and float(c.get("ts") or 0) >= since - 10:
-                paths.append(out)
-    except Exception:
-        pass
     paths += _IMG.findall(text or "")
     files: list[tuple[str, bytes]] = []
     skipped: list[str] = []
@@ -885,7 +875,7 @@ def test() -> dict:
     mid = _post("\U0001f4e1 **Asset Studio** is connected.\n"
                 "You get a message when a turn finishes, with any pictures it made. "
                 "Reply to that message and your answer goes to that agent.\n"
-                "You can also start work from here: `in <project> ask deepseek for the weather`. "
+                "You can also start work from here: `in <project> ask codex for the weather`. "
                 "Write `/help` for the rest.")
     if not mid:
         return {"ok": False, "error": _load().get("last_error") or "Discord did not take the message."}

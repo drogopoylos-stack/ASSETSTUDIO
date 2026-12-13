@@ -37,7 +37,6 @@ _tmp = Path(tempfile.mkdtemp(prefix="codex-rail-test-"))
 
 from asset_studio import cc_session as cc          # noqa: E402
 from asset_studio import codex_app as cx           # noqa: E402
-from asset_studio import deepseek_session as ds    # noqa: E402
 from asset_studio import mission as mi             # noqa: E402
 
 cx._THREADS = _tmp / "threads"
@@ -61,11 +60,9 @@ SUB = "01a1-rail-sub"
 
 saved_convs = dict(cx._CONVS)
 saved_live = dict(cc._live)
-real_ds_rows = ds.live_rows
 try:
     cx._CONVS.clear()
     cc._live.clear()
-    ds.live_rows = lambda: []          # this machine's own harness session; not what is under test
 
     conv = cx._conv(BARE)
     conv.cwd = str(_tmp)
@@ -116,14 +113,15 @@ try:
           mi.project_subagent(feed, SUB)["agent"]["agent_id"] == SUB)
 
     print("\nThe prefix both sides build, which is how the pane finds the agent")
-    # The frontend builds it with altFeedPrefix() from a hard-coded list; the backend builds it with
+    # The frontend builds it with altFeedPrefix(), which names Codex; the backend builds it with
     # CODEX_PREFIX. If one is renamed, the rail counts an agent the pane then cannot open, and
     # nothing else in either test suite notices.
     ts = (Path(__file__).resolve().parent.parent / "frontend" / "src" / "pages" / "Workspace.tsx").read_text(
         encoding="utf-8", errors="replace")
-    m = re.search(r"BUILTIN_ALT_AGENTS\s*=\s*\[([^\]]*)\]", ts)
-    names = re.findall(r"\"([^\"]+)\"", m.group(1)) if m else []
-    check("the frontend lists codex as an engine with its own feed prefix", "codex" in names, names)
+    m = re.search(r"function altFeedPrefix\([^)]*\)[^{]*\{(.*?)\n\}", ts, re.S)
+    body = m.group(1) if m else ""
+    check("the frontend gives codex its own feed prefix",
+          'agentId === "codex"' in body and "`${agentId}--`" in body, body)
     check("...and that prefix is the one the backend serves",
           cx.CODEX_PREFIX == "codex--", cx.CODEX_PREFIX)
 
@@ -144,7 +142,6 @@ try:
     check("an unknown folder has no count and no engine",
           BARE + "-other" not in st3["running_agents"] and BARE + "-other" not in st3["agents"])
 finally:
-    ds.live_rows = real_ds_rows
     cx._CONVS.clear()
     cx._CONVS.update(saved_convs)
     cc._live.clear()

@@ -1235,11 +1235,6 @@ def running_everywhere() -> dict:
     # conversation and it is counted in the badge, so it has to be listed here too or the two
     # disagree again. Its feed is known without reading anything.
     delegating: set = set()
-    try:
-        from . import delegates
-        delegating = set(delegates.running_by_feed())
-    except Exception:
-        pass
     from . import cli_agents
     rows: list[dict] = []
     for fid in _feed_universe():
@@ -1319,7 +1314,7 @@ def _symbols_for(root: str, paths: list) -> dict:
         return out
     for p in list(paths)[:12]:
         try:
-            r = httpx.get("http://127.0.0.1:8777/api/graphify/query",
+            r = httpx.get("http://127.0.0.1:8778/api/graphify/query",
                           params={"root": root, "q": os.path.basename(p)}, timeout=1.5)
             names = [m.get("name", "") for m in (r.json().get("same_file") or [])
                      if isinstance(m, dict) and m.get("name")]

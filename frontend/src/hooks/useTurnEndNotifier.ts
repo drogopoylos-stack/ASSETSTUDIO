@@ -122,7 +122,7 @@ export function useTurnEndNotifier() {
         const name = await resolveName(id);
         const who = agents[id] || "claude";
         try {
-          await bridge.notify("Asset Studio — turn finished", `${who} finished in ${name}`);
+          await bridge.notify("Asset Studio Light — turn finished", `${who} finished in ${name}`);
         } catch {
           /* a failed toast must never disturb the poll loop */
         }

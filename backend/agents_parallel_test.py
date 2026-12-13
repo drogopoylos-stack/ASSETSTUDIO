@@ -10,7 +10,6 @@
   * a steer into a running turn takes no checkpoint.
   * BOOST's tool-output caps reach the Claude settings file and the Codex thread config.
   * one switch pauses every scheduled message.
-  * DeepSeek pushes its live state over the WebSocket instead of being polled.
 
 Run:  backend/.venv/Scripts/python.exe backend/agents_parallel_test.py
 """
@@ -25,7 +24,7 @@ from unittest.mock import patch
 
 os.environ["ASSET_STUDIO_DATA"] = tempfile.mkdtemp(prefix="agents-parallel-test-")
 
-from asset_studio import boost, cc_session, checkpoints, codex_app, deepseek_session, scheduled  # noqa: E402
+from asset_studio import boost, cc_session, checkpoints, codex_app, scheduled  # noqa: E402
 from asset_studio.config import settings  # noqa: E402
 from asset_studio.routers import mission as mission_router  # noqa: E402
 
@@ -86,11 +85,10 @@ conv.working = False
 # --- 2. a restore is refused while another engine writes -------------------------------------------
 print("restore vs. another agent")
 with patch.object(codex_app, "is_sending", side_effect=lambda p: codex_app.bare(p) == PID), \
-        patch.object(cc_session, "is_sending", return_value=False), \
-        patch.object(deepseek_session, "is_sending", return_value=False):
+        patch.object(cc_session, "is_sending", return_value=False):
     busy = cc_session.folder_busy(PID)
     check("folder_busy names the Codex feed working in the folder", busy == ["codex--" + PID], busy)
-    check("...from a prefixed id too", cc_session.folder_busy("deepseek-harness--" + PID) == ["codex--" + PID])
+    check("...from a prefixed id too", cc_session.folder_busy("codex--" + PID) == ["codex--" + PID])
     check("...and leaves out the caller's own feed",
           cc_session.folder_busy("codex--" + PID, exclude="codex--" + PID) == [])
     with patch.object(checkpoints, "restore", side_effect=AssertionError("restored")):
@@ -220,19 +218,6 @@ check("the route pauses them", r == {"paused": True} and scheduled.paused())
 check("...and the list says so", mission_router.scheduled_list().get("paused") is True)
 mission_router.scheduled_pause(mission_router.SchedulePause(paused=False))
 check("...and resumes them", scheduled.paused() is False)
-
-# --- 7. DeepSeek pushes instead of being polled ------------------------------------------------
-print("DeepSeek live push")
-pushed = []
-fake_bus = SimpleNamespace(subscriber_count=lambda: 1, publish_threadsafe=lambda ev: pushed.append(ev))
-with patch("asset_studio.events.bus", fake_bus):
-    st = {"pid": PID, "working": True, "started": time.time(), "activity": "Working"}
-    deepseek_session._live[PID] = st
-    deepseek_session._publish(st, force=True)
-    deepseek_session._publish(st)                  # inside 60 ms: throttled
-    check("a live state is pushed for the DeepSeek feed id",
-          len(pushed) == 1 and pushed[0].data["project_id"] == deepseek_session.PREFIX + PID, pushed)
-    deepseek_session._live.pop(PID, None)
 
 print(f"\n{passed} passed, {failed} failed")
 raise SystemExit(1 if failed else 0)

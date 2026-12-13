@@ -18,7 +18,7 @@ const EXACT = new Set([
   "mc-font", "ws-font", "show-statusbar", "status-items", "status-items-known", "status-size",
   "studio-enabled-tabs", "mc-notify", "mc-auto",
   "cc-agent", "cc-fork", "cc-thinking", "cc-output-style", "cc-output-style-last",
-  "cc-autolearn", "cc-memory", "cc-graphify", "cc-web-tools", "cc-voice-task", "cc-companions",
+  "cc-memory", "cc-graphify", "cc-web-tools", "cc-voice-task", "cc-companions",
   "cc-boost",
   "cc-maxh-card", "cc-maxh-panel", "askai-model",
   "engine.rail", "engine.strip", "engine.matchCam", "engine.stripMode",

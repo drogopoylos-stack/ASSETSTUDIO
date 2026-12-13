@@ -3,7 +3,7 @@
 
 The bug this guards against is one bug with many faces: a feature written as
 `if project_id.startswith("codex--")` in one place and forgotten in the next, so it works for
-Claude and silently does nothing for Codex or DeepSeek. So this checks two things:
+Claude and silently does nothing for Codex. So this checks two things:
 
   * the CONTRACT — every engine answers every question the app asks (busy, cancel, live state,
     live rows, reset, skill roots, and the feed readers when it keeps its own log), and the
@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 os.environ["ASSET_STUDIO_DATA"] = tempfile.mkdtemp(prefix="engines-test-")
 
-from asset_studio import cc_session, codex_app, deepseek_session, engines, mission, skills  # noqa: E402
+from asset_studio import cc_session, codex_app, engines, mission, skills  # noqa: E402
 from asset_studio.routers import mission as mission_router  # noqa: E402
 
 passed = failed = 0
@@ -40,26 +40,19 @@ F = "d--engines-fixture"
 # --- the registry -------------------------------------------------------------------------------
 print("registry")
 check("an agent id names its engine",
-      [engines.for_agent(a).id for a in ("claude", "codex", "deepseek-harness")]
-      == ["claude", "codex", "deepseek-harness"])
-check("an alternate engine (kimi) runs on Claude's plumbing", engines.for_agent("kimi") is engines.CLAUDE)
+      [engines.for_agent(a).id for a in ("claude", "codex")] == ["claude", "codex"])
 check("a feed id names its engine",
-      (engines.for_feed(F), engines.for_feed("codex--" + F), engines.for_feed("deepseek-harness--" + F))
-      == (engines.CLAUDE, engines.CODEX, engines.DEEPSEEK))
-check("an alternate engine's feed is Claude's", engines.for_feed("kimi--" + F) is engines.CLAUDE)
+      (engines.for_feed(F), engines.for_feed("codex--" + F)) == (engines.CLAUDE, engines.CODEX))
 check("bare_folder strips every kind of prefix",
-      {engines.bare_folder(x) for x in (F, "codex--" + F, "deepseek-harness--" + F, "kimi--" + F, "qwen--" + F)}
-      == {F})
+      {engines.bare_folder(x) for x in (F, "codex--" + F)} == {F})
 check("a person's name for each feed",
-      [engines.name_of(x) for x in (F, "codex--" + F, "deepseek-harness--" + F, "kimi--" + F)]
-      == ["Claude", "Codex", "DeepSeek", "kimi"])
+      [engines.name_of(x) for x in (F, "codex--" + F)] == ["Claude", "Codex"])
 feeds = engines.folder_feeds(F)
 check("folder_feeds lists each engine's feed once",
-      len(feeds) == len(set(feeds)) and {F, "codex--" + F, "deepseek-harness--" + F, "kimi--" + F} <= set(feeds),
+      len(feeds) == len(set(feeds)) and {F, "codex--" + F} <= set(feeds),
       feeds)
 check("only Codex answers the feed readers itself",
-      engines.native("codex--" + F) is engines.CODEX and engines.native(F) is None
-      and engines.native("deepseek-harness--" + F) is None)
+      engines.native("codex--" + F) is engines.CODEX and engines.native(F) is None)
 
 # --- the contract -------------------------------------------------------------------------------
 print("contract")
@@ -75,40 +68,27 @@ for e in engines.ALL:
 # --- the doors ----------------------------------------------------------------------------------
 print("doors")
 with patch.object(codex_app, "is_sending", return_value=True) as cx, \
-        patch.object(deepseek_session, "is_sending", return_value=True) as ds, \
         patch.object(cc_session, "_claude_is_sending", return_value=False) as cl:
     check("cc_session.is_sending asks Codex for a Codex feed", cc_session.is_sending("codex--" + F) and cx.called)
-    check("...DeepSeek for a DeepSeek feed", cc_session.is_sending("deepseek-harness--" + F) and ds.called)
     check("...and Claude for a bare folder", cc_session.is_sending(F) is False and cl.called)
     check("the /sending route answers for Codex too (it used to need a special case)",
           mission_router.sending("codex--" + F)["sending"] is True)
 
-with patch.object(codex_app, "live_state", return_value={"working": True, "who": "codex"}), \
-        patch.object(deepseek_session, "live_state", return_value={"working": True, "who": "dsh"}):
+with patch.object(codex_app, "live_state", return_value={"working": True, "who": "codex"}):
     check("live_state reaches Codex", cc_session.live_state("codex--" + F).get("who") == "codex")
-    check("live_state reaches DeepSeek", cc_session.live_state("deepseek-harness--" + F).get("who") == "dsh")
 check("live_state for an idle Claude folder", cc_session.live_state(F).get("working") is False)
 
-with patch.object(codex_app, "cancel", return_value={"ok": True, "e": "codex"}) as cc, \
-        patch.object(deepseek_session, "cancel", return_value={"ok": True, "e": "dsh"}) as dc:
+with patch.object(codex_app, "cancel", return_value={"ok": True, "e": "codex"}) as cc:
     check("cancel reaches Codex", cc_session.cancel("codex--" + F).get("e") == "codex")
-    check("cancel reaches DeepSeek", cc_session.cancel("deepseek-harness--" + F).get("e") == "dsh")
     check("the cancel route with agent=codex stops Codex",
           mission_router.cancel_send(F, agent="codex").get("e") == "codex"
           and cc.call_args.args[0] == "codex--" + F, cc.call_args)
-    check("the cancel route with agent=deepseek-harness stops DeepSeek",
-          mission_router.cancel_send(F, agent="deepseek-harness").get("e") == "dsh")
 
 with patch.object(engines.CODEX, "start_turn", return_value={"ok": True, "e": "codex"}) as st, \
         patch("asset_studio.spend.over_cap", return_value=""), \
         patch.object(cc_session, "_snapshot_before_turn"):
     r = cc_session.send(F, "hello", agent="codex", model="m1")
     check("send(agent=codex) goes to the Codex adapter", r.get("e") == "codex" and st.call_args.kwargs["model"] == "m1", r)
-with patch.object(engines.DEEPSEEK, "start_turn", return_value={"ok": True, "e": "dsh"}), \
-        patch("asset_studio.spend.over_cap", return_value=""), \
-        patch.object(cc_session, "_snapshot_before_turn"):
-    check("send(agent=deepseek-harness) goes to the DeepSeek adapter",
-          cc_session.send(F, "hello", agent="deepseek-harness").get("e") == "dsh")
 with patch("asset_studio.spend.over_cap", return_value="cap reached"), \
         patch.object(engines.CODEX, "start_turn", side_effect=AssertionError("ran")):
     r = cc_session.send(F, "hello", agent="codex")
@@ -130,26 +110,20 @@ with patch.object(codex_app, "feed", return_value={"lines": ["codex"]}), \
 
 # Codex used to answer with nothing here, because it has no skill loader. It now answers with its
 # own roots, and the Studio delivers the enabled ones as the thread's standing instructions
-# (codex_app._skills_note), so the Skills panel means the same thing on all three panes.
+# (codex_app._skills_note), so the Skills panel means the same thing on both panes.
 with patch.object(skills, "_claude_roots", return_value=["claude-roots"]), \
-        patch.object(skills, "_codex_roots", return_value=["codex-roots"]), \
-        patch.object(skills, "_dsh_roots", return_value=["dsh-roots"]):
+        patch.object(skills, "_codex_roots", return_value=["codex-roots"]):
     check("skill roots: each engine answers for itself",
-          [skills._roots_for(F, a) for a in ("claude", "codex", "deepseek-harness")]
-          == [["claude-roots"], ["codex-roots"], ["dsh-roots"]])
+          [skills._roots_for(F, a) for a in ("claude", "codex")]
+          == [["claude-roots"], ["codex-roots"]])
 
-with patch.object(deepseek_session, "reset") as dr:
-    engines.for_feed("deepseek-harness--" + F).reset("deepseek-harness--" + F)
-    check("reset reaches DeepSeek (the edit-and-resend memory fix)", dr.called)
-
-with patch.object(codex_app, "live_rows", return_value=[(F, True, 2)]), \
-        patch.object(deepseek_session, "live_rows", return_value=[("d--other", False)]):
+with patch.object(codex_app, "live_rows", return_value=[(F, True, 2), ("d--other", False, 0)]):
     st = cc_session.live_status()
     check("live_status lists the Codex conversation under its feed and its folder",
           st["statuses"].get("codex--" + F) is True and st["statuses"].get(F) is True, st["statuses"])
     check("...counts its subagents", st["running_agents"].get("codex--" + F) == 2)
-    check("...and the DeepSeek one, idle", st["statuses"].get("deepseek-harness--d--other") is False)
-    check("...naming the engine per folder", st["agents"].get(F) == "codex" and st["agents"].get("d--other") == "deepseek-harness",
+    check("...and an idle one, as idle", st["statuses"].get("codex--d--other") is False, st["statuses"])
+    check("...naming the engine per folder", st["agents"].get(F) == "codex" and st["agents"].get("d--other") == "codex",
           st["agents"])
 
 print(f"\n{passed} passed, {failed} failed")

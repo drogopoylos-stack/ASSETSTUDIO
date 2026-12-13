@@ -8,7 +8,7 @@
 //
 // Two shapes, one component:
 //   <AgentTerminal />                                  the picker in Settings
-//   <AgentTerminal embedded agentId="opencode" ... />   the Workspace chat area, become an agent
+//   <AgentTerminal embedded agentId="codex" ... />     the Workspace chat area, become an agent
 //
 // Nothing on this screen touches cc_session, the chat transcript, or the send path. That
 // isolation is the point — a new agent that misbehaves misbehaves inside this box.
@@ -78,7 +78,7 @@ export default function AgentTerminal({ embedded, agentId, cwd: fixedCwd, onExit
 
   const loadAgents = useCallback(() => {
     api.terminalAgents()
-      .then((r) => { setAgents(r.agents || []); setPtyError(r.ok ? "" : r.error || ""); })
+      .then((r) => { setAgents((r.agents || []).filter((a) => ["claude", "codex", "shell"].includes(a.id))); setPtyError(r.ok ? "" : r.error || ""); })
       .catch((e) => setPtyError(String(e?.message || e)));
   }, []);
 

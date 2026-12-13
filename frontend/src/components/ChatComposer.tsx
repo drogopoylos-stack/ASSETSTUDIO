@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   AtSign,
   Bot,
@@ -35,8 +34,6 @@ import type { AgentInfo, BoostStatus, RemoteStatus, ScheduledJob, SearchEntry, S
 import { cls, pollWhileVisible } from "./ui";
 import { agentKey, folderAgent, modeFallback, pinnedAgent, readEffort, readPref, writeEffort, writePref } from "./sendPrefs";
 import { VoiceButton, type VoiceState } from "./VoiceButton";
-import { DEEPSEEK_MODELS } from "./modelLabel";
-import { DeepSeekCreator } from "./DeepSeekCreator";
 import { CODEX_ACCESS, CodexSettings, CodexSignIn, codexEffortRows, codexModeOf, codexModelRows, refreshCodex, useCodex } from "./CodexPanel";
 
 // Every version we name is pinned by FULL id, never by a bare alias, so a label can't start lying when
@@ -57,28 +54,6 @@ import { CODEX_ACCESS, CodexSettings, CodexSignIn, codexEffortRows, codexModeOf,
 // default effort high, $8/$40 per million with cache reads at $0.20 — cheaper than Fable 5.1's
 // $10/$50 and $0.25. Fable 5.1 stays on the list beside it.
 const MODELS: [string, string][] = [["default", "Default"], ["claude-opus-5-5", "Opus 5.5"], ["claude-opus-5", "Opus 5"], ["claude-opus-4-8", "Opus 4.8"], ["opus", "Opus (auto)"], ["claude-fable-5-2", "Fable 5.2"], ["claude-fable-5-1", "Fable 5.1"], ["claude-fable-5", "Fable 5"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
-// Kimi runs through the same Claude Code engine (Moonshot endpoint) — model rides the spawn env
-const KIMI_MODELS: [string, string][] = [["default", "Kimi K3"], ["kimi-k3", "Kimi K3 (pinned)"], ["kimi-k2-turbo-preview", "Kimi K2 Turbo"]];
-// Qwen rides the SAME Claude Code engine (DashScope's Anthropic-compatible endpoint), so the model
-// travels via ANTHROPIC_MODEL in the spawn env — these are DashScope ids, not Anthropic ones.
-// Every id below was verified live against the endpoint before being listed here.
-const QWEN_MODELS: [string, string][] = [["default", "Qwen3.8 Max"], ["qwen3.8-max", "Qwen3.8 Max (pinned)"], ["qwen3-max", "Qwen3 Max"], ["qwen3-coder-plus", "Qwen3 Coder Plus"], ["qwen3-max-preview", "Qwen3 Max Preview"]];
-// DEEPSEEK HARNESS: ONE MODEL, FOUR IDS, TWO OF WHICH CAN SEE.
-//
-// `deepseek-flash` IS DeepSeek V4.1 Flash, and that is read off the runtime rather than guessed: the
-// adapter's catalogue names that row "DeepSeek-V41-Flash", and the release notice says "Set your
-// model to `deepseek-flash`" — V4.1 Flash has no id of its own. The row was here all along, labelled
-// "DeepSeek Flash", which is exactly why it read as an older unversioned model and V4.1 looked
-// missing from this menu. So the names now say what answers. The three V4-era ids are aliases the
-// API still serves and routes to V4.1 Flash (V4-Flash and V4-Flash-Vision-Exp retired 2026-09-10;
-// V4-Pro phased out from 2026-09-14) — they are kept because a saved choice may still name one.
-//
-// WHICH ROW SEES is a different question, and it is the runtime's: only the two rows it catalogues
-// with `inputModalities: ["text","image"]` may carry a picture; the rest have it dropped before the
-// request. This list once offered ONLY the text-only pair, which is the whole reason the paperclip
-// looked broken. `default` (server-side: MODELS[0]) is the vision row, so a screenshot just works.
-// The ROWS themselves live in `modelLabel.ts`, beside the names they are built from: this menu was
-// wrong once, so it is the one part of this list a plain node test can hold to account.
 const EFFORTS: [string, string][] = [["default", "Default"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "X-High"], ["max", "Max"], ["ultracode", "Ultracode"]];
 const MODES = ["default", "plan", "acceptEdits", "bypassPermissions"];
 // Models where fast mode actually engages. Checked against the CLI: opus-5, opus-5[1m] and
@@ -86,9 +61,6 @@ const MODES = ["default", "plan", "acceptEdits", "bypassPermissions"];
 // and the catalog agrees, listing `fast_mode` as an Opus-only capability. Opus 5.5 carries it
 // too (2.1.280 catalog), and the pattern below already covers every `claude-opus-` id.
 const FAST_MODELS = /^(claude-)?opus(-|$)|^claude-opus-|^opus$/i;
-// An engine the user added in Settings → Models. It runs the same Claude Code loop, so it gets the
-// same effort / mode / thinking controls; only the model list comes from the provider.
-const isAltEngine = (a: AgentInfo | null) => !!a && (a.custom || a.id === "kimi" || a.id === "qwen");
 // Codex (OpenAI) lists its own models, and each model its own efforts (low … ultra on GPT-6.2 Sol),
 // read from the installed CLI through /api/codex/models (CodexPanel.tsx). A fixed list here went
 // stale: it offered gpt-5-codex and o3, which Codex no longer has, and none of the GPT-6 models.
@@ -217,8 +189,6 @@ export function ChatComposer({
   const [sending, setSending] = useState(false);
   const [cfg, setCfg] = useState(false);
   const [agentMenu, setAgentMenu] = useState(false);
-  // DeepSeek Creator mode: the official DeepSeek Harness app over the whole window (DeepSeekCreator).
-  const [creator, setCreator] = useState(false);
   const [model, setModel] = useState(() => readPref("model", projectId, initialAgent(projectId), "default"));
   const [effort, setEffort] = useState(() => {
     const a = initialAgent(projectId);
@@ -235,7 +205,6 @@ export function ChatComposer({
   const [oneMDefault, setOneMDefault] = useState(true);
   // Where a "use setting" conversation compacts (Settings > Prompt cache > Compact at); 0 = CLI's own.
   const [compactAt, setCompactAt] = useState(0);
-  const [autolearn, setAutolearn] = useState(() => localStorage.getItem("cc-autolearn") !== "0");
   // BOOST — the ON/OFF button in the row that makes a prompt cheaper by using this PC first.
   // The BACKEND is authoritative here, unlike the note switches below: switching it on also
   // applies a profile of saving switches and remembers what it replaced, so a local copy that
@@ -267,7 +236,6 @@ export function ChatComposer({
   // graphify install/health — the Studio installs it itself (self-contained venv), so show the real
   // state (installing… / ready / failed) instead of the old "enable it and hope" with no feedback.
   const [gpyStatus, setGpyStatus] = useState<{ available: boolean; installing: boolean; error: string } | null>(null);
-  const [alStatus, setAlStatus] = useState<Awaited<ReturnType<typeof api.autolearnStatus>> | null>(null);
   // output style — a system-prompt overlay that changes HOW Claude writes ("" = off, Claude's own
   // voice). Same ~/.claude/output-styles/*.md files `/output-style` uses, so the list is whatever
   // is installed there; the Studio ships ASD-STE100 (Simplified Technical English).
@@ -285,7 +253,7 @@ export function ChatComposer({
   // dual-agent: extra co-agents that run alongside the primary. They see each other's messages
   // and review each other. Options are stored per-agent (cc-<key>-<id>) so each keeps its own.
   const [savedCompanions, setCompanions] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("cc-companions") || "[]"); } catch { return []; } });
-  const companions = agentId === "deepseek-harness" ? [] : savedCompanions.filter((id) => id !== "deepseek-harness");
+  const companions: string[] = savedCompanions.filter((id) => id === "claude" || id === "codex");
   const [compNonce, setCompNonce] = useState(0);
   const toggleCompanion = (cid: string) => setCompanions((cs) => { const next = cs.includes(cid) ? cs.filter((x) => x !== cid) : [...cs, cid]; try { localStorage.setItem("cc-companions", JSON.stringify(next)); } catch { /* ignore */ } return next; });
   const compGet = (cid: string, key: string, def: string) => localStorage.getItem(`cc-${key}-${cid}`) || def;
@@ -395,15 +363,7 @@ export function ChatComposer({
   // Codex needs a sign-in as well as the CLI; until the status is in, "installed" is the answer
   const agentAvail = agentId === "codex" && codex.status ? codexReady
     : agent ? agent.available : agentId === "claude" ? !disabled : true;
-  // Model list per agent. A user-added provider supplies its own; an id that is not listed can
-  // still be typed into the provider and sent, so this is a convenience, not a limit.
-  const [customModels, setCustomModels] = useState<Record<string, [string, string][]>>({});
-  const modelsFor = (id: string): [string, string][] =>
-    customModels[id] || (id === "codex" ? codexModelRows(codex.models, codex.def) : id === "kimi" ? KIMI_MODELS
-      : id === "deepseek-harness" ? DEEPSEEK_MODELS
-      : id === "antigravity" ? (agents.find((a) => a.id === id)?.models || [["default", "Antigravity default"]])
-      : id === "gemini" ? (agents.find((a) => a.id === id)?.models || [["default", "Gemini CLI default"]])
-      : id === "qwen" ? QWEN_MODELS : MODELS);
+  const modelsFor = (id: string): [string, string][] => (id === "codex" ? codexModelRows(codex.models, codex.def) : MODELS);
 
   // Models this account was refused on a real turn — learned by the backend from the CLI's own
   // message, never probed. A model the CLI knows about can still be unreachable here while it
@@ -435,7 +395,6 @@ export function ChatComposer({
         set(st[k]);
         localStorage.setItem(lsKey, st[k] ? "1" : "0");
       };
-      own("cc_autolearn", "cc-autolearn", setAutolearn);
       own("cc_memory", "cc-memory", setMemory);
       own("cc_graphify", "cc-graphify", setGraphify);
       own("cc_rtk", "cc-rtk", setRtk);
@@ -449,17 +408,9 @@ export function ChatComposer({
     api.remoteStatus()
       .then((r) => { setRemoteSt(r); setRemote(r.on); setRChannel(r.channel || ""); })
       .catch(() => {});          // an older backend has no REMOTE; the button then reads "off"
-    api.missionAgents().then((r) => setAgents(r.agents)).catch(() => {});
+    api.missionAgents().then((r) => setAgents(r.agents.filter((a) => a.id === "claude" || a.id === "codex"))).catch(() => {});
     api.claudeStatus().then((s) => setNoAccess(s.model_access || {})).catch(() => {});
-    api.terminalAgents().then((r) => setTermAgents(r.agents || [])).catch(() => {});
-    api.chatProviders().then((r) => {
-      const m: Record<string, [string, string][]> = {};
-      for (const p of r.providers) {
-        m[p.id] = [["default", p.default_model || "Provider default"] as [string, string],
-          ...p.models.map((x) => [x, x] as [string, string])];
-      }
-      setCustomModels(m);
-    }).catch(() => {});
+    api.terminalAgents().then((r) => setTermAgents((r.agents || []).filter((a) => a.id === "claude" || a.id === "codex"))).catch(() => {});
   }, []);
   useEffect(() => {
     api.missionSlash(projectId).then((r) => setSlash(r.commands)).catch(() => {});
@@ -477,8 +428,7 @@ export function ChatComposer({
     let alive = true;
     api.lastAgent(rootPath).then((r) => {
       const found = r?.agent;
-      if (!alive || !found) return;
-      if (agents.length && !agents.some((x) => x.id === found)) return;   // engine since removed
+      if (!alive || (found !== "claude" && found !== "codex")) return;
       if (pinnedAgent(projectId)) return;                                 // user picked meanwhile
       setAgentId(found);
       rememberAgent(projectId, found);
@@ -859,11 +809,6 @@ export function ChatComposer({
       if (!text && images.length === 0 && files.length === 0) return;
     }
     const effAgent = ov?.agent || agentId;
-    if (effAgent === "deepseek-harness" && agents.find((a) => a.id === effAgent)?.needs_key) {
-      toast("Add the DeepSeek Harness key in Settings → API Keys, then send your prompt.", "warn");
-      setTab("settings");
-      return;
-    }
     const effAvail = effAgent === "claude" ? !disabled
       : effAgent === "codex" && codex.status ? codexReady
       : !!agents.find((x) => x.id === effAgent)?.available;
@@ -888,10 +833,10 @@ export function ChatComposer({
     // be told no. Hand it to the terminal, which runs the same session and can.
     if (!steer && onTerminalCommand && /^\/(subtask|fork)/.test(text)) {
       // WHICH ENGINE, THOUGH. This used to run for every engine, and the handler switched the pane
-      // to `term:claude` — so typing /subtask on a Codex or DeepSeek pane SILENTLY CHANGED the
+      // to `term:claude` — so typing /subtask on a Codex pane SILENTLY CHANGED the
       // engine the user had chosen, and the answer arrived in a conversation they were not looking
       // at. The handoff is Claude-only for a real reason: an alternate engine's session lives in its
-      // own config home, which the terminal refuses to resume, and Codex/DeepSeek have no such
+      // own config home, which the terminal refuses to resume, and Codex has no such
       // command. On any other engine the words stay in the box with a sentence saying why, instead
       // of being sent, switched or thrown away.
       if (agentId !== "claude") {
@@ -969,13 +914,6 @@ export function ChatComposer({
 
   // keep the scheduled badge fresh (jobs fire on their own on the backend)
   useEffect(() => { loadSched(); const iv = window.setInterval(() => { if (!document.hidden) loadSched(); }, 30000); return () => window.clearInterval(iv); }, []);
-  function toggleAutolearn() {
-    const v = !autolearn;
-    setAutolearn(v); localStorage.setItem("cc-autolearn", v ? "1" : "0");
-    api.updateSettings({ cc_autolearn: v }).catch(() => {});
-    toast(v ? "Auto-learn on — mining your sessions for validated learnings (zero tokens, local LLM); new skills land under learned-* in the Skills tab"
-            : "Auto-learn off — mining, installs and the local model all stop", v ? "ok" : "info");
-  }
   /** The BOOST button. Optimistic, then corrected by what the backend actually did: the profile
    *  it applies touches other switches, and a button that showed "on" while the backend refused
    *  would be worse than no button. The switches it moved are named out loud — a saving mode that
@@ -1174,20 +1112,6 @@ export function ChatComposer({
     f(); iv = window.setInterval(() => { if (!document.hidden) f(); }, 4000);
     return () => { alive = false; window.clearInterval(iv); };
   }, [graphify]);
-  // While auto-learn is on, poll the zero-token miner's status (pending candidates, local-LLM
-  // install progress, skills written) so the toggle can show what it's doing.
-  useEffect(() => {
-    if (!autolearn) { setAlStatus(null); return; }
-    let alive = true;
-    const f = async () => {
-      const s = await api.autolearnStatus().catch(() => null);
-      if (alive && s) setAlStatus(s);
-    };
-    f();
-    const iv = window.setInterval(() => { if (!document.hidden) f(); }, 8000);
-    return () => { alive = false; window.clearInterval(iv); };
-  }, [autolearn]);
-
   // switching projects (the Workspace reuses one composer) — reset & re-derive real state
   useEffect(() => {
     if (poll.current) { window.clearInterval(poll.current); poll.current = null; }
@@ -1219,11 +1143,6 @@ export function ChatComposer({
     <div className={cls("composer-box relative shrink-0", compact ? "" : "border-t border-line bg-panel/70 p-2")}
       onDragOver={(e) => { if (rootPath) { e.preventDefault(); setDropping(true); } }}
       onDragLeave={() => setDropping(false)} onDrop={onDrop}>
-      {/* In a portal: a pane's own layout must not clip or move a window-sized overlay. */}
-      {creator && rootPath && createPortal(
-        <DeepSeekCreator folder={rootPath} name={rootName} onClose={() => setCreator(false)}
-          onSettings={() => setTab("settings")} />, document.body)}
-
       {/* drag to set how tall the input can grow */}
       <div onPointerDown={startComposerResize}
         className="absolute top-0 left-1/2 -translate-x-1/2 -mt-1 z-20 h-3 w-12 flex items-center justify-center cursor-ns-resize touch-none group/grip"
@@ -1357,22 +1276,14 @@ export function ChatComposer({
               {voiceTask === "translate" ? "→ English" : "as spoken"}
             </button>
           </div>
-          {agentId === "claude" && (
-            <label className="flex items-center gap-1.5 cursor-pointer text-muted"
-              title={alStatus
-                ? `${alStatus.pending} queued · ${alStatus.skills_written} saved this run · ${alStatus.llm.available ? "local LLM ready" : alStatus.llm.installing ? "local LLM installing" : "local LLM not set up"}`
-                : "Mine your sessions for validated learnings and save them as skills (zero tokens: local harvester + local LLM)"}>
-              <input type="checkbox" checked={autolearn} onChange={toggleAutolearn} /> auto-learn skills
-            </label>
-          )}
-          {/* BOOST runs on EVERY engine — Claude, Codex and DeepSeek — so it sits outside the
+          {/* BOOST runs on EVERY engine — Claude and Codex — so it sits outside the
               Claude-only block below. The same switch as the button in the row; this is the one
               that shows the running total. */}
           <button className="w-full flex items-center gap-2 rounded-md border border-line bg-panel2/40 px-2 py-1.5 hover:bg-panel2"
             disabled={boostBusy} onClick={toggleBoost}
             title={"Nothing above the provider's prompt-cache breakpoint is ever rewritten — only the message you are sending, which sits below it. The local code graph is asked only when a graph for this project already exists."
               + (boost && boostSt && !boostSt.prefetch_ready
-                ? " The code graph switch is OFF, so that lookup is doing nothing right now: turn on \"Code graph: answer symbols locally\" in Settings → Studio engine to get it — BOOST will not flip that switch behind your back, because changing it mid-conversation re-sends the whole context as a cache miss."
+                ? " The code graph switch is OFF, so that lookup is doing nothing right now: turn on Graphify in this menu to get it — BOOST will not flip that switch behind your back, because changing it mid-conversation re-sends the whole context as a cache miss."
                 : "")}>
             <Zap size={14} className={cls("shrink-0", boost ? "text-warn" : "text-muted/60")} />
             <span className="text-left min-w-0">
@@ -1391,7 +1302,7 @@ export function ChatComposer({
           {/* REMOTE - every engine too, and the one place the Discord token is entered. */}
           <button className="w-full flex items-center gap-2 rounded-md border border-line bg-panel2/40 px-2 py-1.5 hover:bg-panel2"
             disabled={remoteBusy} onClick={toggleRemote}
-            title="Leave the PC working and take the phone. A turn that finishes sends you the project, the engine, how long it took and what the agent said, with any pictures it made attached. Reply to that Discord message and the text reaches that same agent - steered mid-turn for Claude and Codex, a new turn when it is idle. You can also START work from there: write &quot;in &lt;project&gt; ask deepseek for the weather&quot; or &quot;@codex add a jump&quot;, and /help, /projects, /status, /stop are answered on the phone.">
+            title="Leave the PC working and take the phone. A turn that finishes sends you the project, the engine, how long it took and what the agent said, with any pictures it made attached. Reply to that Discord message and the text reaches that same agent - steered mid-turn for Claude and Codex, a new turn when it is idle. You can also START work from there: write &quot;in &lt;project&gt; ask codex for the weather&quot; or &quot;@codex add a jump&quot;, and /help, /projects, /status, /stop are answered on the phone.">
             <Smartphone size={14} className={cls("shrink-0", remote ? "text-brand" : "text-muted/60")} />
             <span className="text-left min-w-0">
               <span className={cls("block text-xs font-medium", !remote && "text-muted")}>REMOTE - the Studio on your phone</span>
@@ -1440,7 +1351,7 @@ export function ChatComposer({
               </span>
             </div>
           )}
-          {(agentId === "claude" || isAltEngine(agent)) && <>
+          {agentId === "claude" && <>
             <div><label className="label !mb-0.5 flex items-center gap-1">Effort <span className="text-muted/60 font-normal normal-case">· thinking depth</span></label>
               <select className="input !py-1 text-xs" value={effort} onChange={(e) => pickEffort(e.target.value)}>
                 {EFFORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
@@ -1622,37 +1533,6 @@ export function ChatComposer({
               onEffort={pickEffort} onFast={toggleCodexFast} onPlanner={toggleCodexPlanner}
               onMode={pickMode} />
           )}
-          {agentId === "deepseek-harness" && <div className="text-[11px] text-muted space-y-1">
-            <div>Permissions: <strong className="text-text">Full access</strong></div>
-            <p>The native SDK can run commands and edit files with your user permissions.</p>
-            <button className="underline text-brand" onClick={() => setTab("settings")}>Settings → API Keys → DeepSeek Harness</button>
-            <div className="border-t border-line pt-1.5 mt-1 space-y-1">
-              <button className="btn !py-1 text-xs w-full disabled:opacity-50" disabled={!rootPath}
-                title={rootPath ? "Open the DeepSeek Harness app for this folder, with new sessions in Creator mode"
-                                : "Open a project folder first"}
-                onClick={() => setCreator(true)}>Creator mode</button>
-              <p className="text-[10px] text-muted/80 leading-snug">
-                The agent writes a DeepSeek Harness plugin (a tool, a panel or an MCP connection) and installs it
-                for this folder. It runs in the official DeepSeek Harness app, which the Studio installs once.
-              </p>
-            </div>
-          </div>}
-          {agentId === "antigravity" && <div className="text-[11px] text-muted space-y-1.5">
-            <div><label className="label !mb-0.5 flex items-center gap-1">Effort <span className="text-muted/60 font-normal normal-case">· thinking depth</span></label>
-              <select className="input !py-1 text-xs" value={effort} onChange={(e) => pickEffort(e.target.value)}>
-                {EFFORTS.filter(([v]) => v !== "ultracode").map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-            <div><label className="label !mb-0.5">Permission mode</label>
-              <select className="input !py-1 text-xs" value={mode || modeFallback(agentId)} onChange={(e) => pickMode(e.target.value)}>
-                <option value="full">Full access (runs commands and edits files)</option>
-                <option value="acceptEdits">Accept edits (shell commands are refused)</option>
-                <option value="plan">Plan (no changes)</option>
-              </select></div>
-            <p className="text-[10px] text-muted/80 leading-snug">
-              Runs on your Google sign-in. If a turn says &quot;authentication required&quot;, open a terminal and run <span className="font-mono">agy</span> once.
-              Ask it for a picture and it uses Nano Banana; other agents can call POST /api/antigravity/image.
-            </p>
-          </div>}
-          {agentId !== "claude" && agentId !== "codex" && <p className="text-[10px] text-muted/70 leading-snug">{agent?.note}</p>}
           {companions.filter((c) => c !== agentId).length > 0 && (
             <div className="border-t border-line pt-1.5 mt-0.5 space-y-2" key={`comp-${compNonce}`}>
               <div className="text-[10px] text-muted uppercase tracking-wide">Co-agents · run together &amp; review each other</div>
@@ -1693,7 +1573,7 @@ export function ChatComposer({
                 <button className="font-medium hover:text-brand disabled:opacity-50" disabled={!a.available}
                   onClick={() => { setLS("cc-agent", a.id, setAgentId); setAgentMenu(false); }}>{a.name}</button>
                 <div className="ml-auto flex items-center gap-1.5 shrink-0">
-                  {a.id !== agentId && a.id !== "deepseek-harness" && agentId !== "deepseek-harness" && (
+                  {a.id !== agentId && (
                     <label className="flex items-center gap-1 text-[10px] text-muted cursor-pointer"
                       title="Run together with the primary agent — they see & review each other's messages">
                       <input type="checkbox" checked={companions.includes(a.id)} onChange={() => toggleCompanion(a.id)} /> co-run
@@ -1714,7 +1594,7 @@ export function ChatComposer({
               )}
             </div>
           ))}
-          <p className="px-1.5 pt-1 text-[10px] text-muted/70 leading-snug">Claude and Codex stream live into the feed, each with its own conversation. Others run headless in the project folder; their output shows in the agent console.</p>
+          <p className="px-1.5 pt-1 text-[10px] text-muted/70 leading-snug">Claude and Codex stream live into the feed, each with its own conversation.</p>
 
           {/* Terminal-only CLIs. Picking one turns this pane INTO that agent: its own
               full-screen interface, no composer. Stored under a "term:" prefix so no code
@@ -1747,7 +1627,7 @@ export function ChatComposer({
               })}
               <p className="px-1.5 pt-1 text-[10px] text-muted/70 leading-snug">
                 These replace this chat with their own interface. Claude Code carries this
-                conversation across and brings it back; the others start their own. Install any
+                conversation across and brings it back; Codex starts its own. Install any
                 missing one in Settings &rarr; Coding agents.
               </p>
             </>
@@ -1904,7 +1784,7 @@ export function ChatComposer({
                 + "finishes sends the project, the engine, the time it took and what the agent said, with "
                 + "any pictures attached. Reply on the phone and it reaches that same agent — steered "
                 + "mid-turn for Claude and Codex. You can also start a turn from there by naming it: "
-                + "\"in <project> ask deepseek for the weather\". Write /help on the phone for the rest. "
+                + "\"in <project> ask codex for the weather\". Write /help on the phone for the rest. "
                 + "Leave the PC on. Click to switch off."
               : "REMOTE off. On: your phone gets each finished turn and its pictures over Discord, and "
                 + "your reply goes to the agent that sent it — Claude or Codex, whichever one wrote."}
@@ -1933,7 +1813,7 @@ export function ChatComposer({
               + (boostSt && !boostSt.prefetch_ready
                 ? " The code graph switch is off, so those lookups are doing nothing — BOOST will not "
                   + "flip it for you (it changes the system prompt, which costs a cache re-write), so "
-                  + "turn it on in Settings → Studio engine between conversations."
+                  + "turn on Graphify in the settings menu between conversations."
                 : "")
               + " Click to switch off."
             : "BOOST off. On: every prompt is compressed on this PC before it is sent, the symbols "
@@ -1945,15 +1825,10 @@ export function ChatComposer({
           {!compact && <span className="text-[10px] font-semibold tracking-wider">BOOST</span>}
         </button>
         {/* settings */}
-        <button className={cls(btn, "relative", autolearn && "!text-brand/90")}
-          title={`${model}${(agentId === "claude" || isAltEngine(agent)) ? ` · ${effort} · ${mode || modeFallback(agentId)}` : ""}${autolearn ? " · auto-learn on" : ""}`}
+        <button className={cls(btn, "relative")}
+          title={`${model}${agentId === "claude" ? ` · ${effort} · ${mode || modeFallback(agentId)}` : ""}`}
           onClick={() => { setCfg((v) => !v); setAgentMenu(false); }}>
           <SlidersHorizontal size={15} />
-          {/* auto-learn moved into this popover; its live "working" pulse rides the settings
-              button so the signal survives without costing a permanent slot in the row */}
-          {autolearn && (alStatus?.llm?.installing || alStatus?.distilling || alStatus?.scanning) && (
-            <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-warn animate-pulse" />
-          )}
         </button>
         {/* the CLI draws a "> " inside the prompt box; the wrapper only positions that glyph —
             the textarea keeps its own auto-grow height, so nothing about typing changes */}
@@ -1968,7 +1843,7 @@ export function ChatComposer({
           // so the compact variant gets a short one (the long form stays in the Workspace panel)
           placeholder={sending
             ? (compact ? "working… Enter queues another" : "working… type & Enter to send another (it'll be picked up next)")
-            : (compact ? `Message ${rootName || "this session"}…` : menuHint(agentId, agent?.name, rootName, isAltEngine(agent) || agentId === "codex"))}
+            : (compact ? `Message ${rootName || "this session"}…` : menuHint(agentId, agent?.name, rootName, agentId === "codex"))}
           value={msg} onPaste={onPaste} onChange={onChange} onKeyDown={onKeyDown}
           onFocus={() => { setCfg(false); setAgentMenu(false); setSchedOpen(false); }} />
         </div>
@@ -2025,9 +1900,6 @@ export function ChatComposer({
           from the feed on every pane. The settings button beside the box opens the same popover
           the line used to open. */}
 
-      {agentId === "deepseek-harness" && agent?.needs_key && <div className="text-[10px] text-warn mt-1">
-        DeepSeek API key needed · <button className="underline" onClick={() => setTab("settings")}>Add in Settings → API Keys</button>
-      </div>}
       {!agentAvail && agentId !== "codex" && (
         <div className="text-[10px] text-warn mt-1 flex items-center gap-1">
           {agent?.name} not installed · <button className="underline" onClick={() => setAgentMenu(true)}>install</button>
@@ -2052,7 +1924,7 @@ function fmtClock(ms: number) {
 }
 
 function menuHint(agentId: string, name?: string, rootName?: string, alt?: boolean) {
-  // An alternate engine works inside the project like Claude does, so the placeholder must say
+  // Codex works inside the project like Claude does, so the placeholder must say
   // "Message <project>" — naming the engine only when it isn't Claude.
   const inProject = agentId === "claude" || alt;
   const who = inProject

@@ -9,25 +9,13 @@ from pydantic import BaseModel
 
 from .. import keychain
 from ..config import settings
-from ..providers import registry
 
 router = APIRouter(prefix="/api", tags=["settings"])
 
 # key_name -> label/help shown in the UI
 KNOWN_KEYS = {
-    "deepseek": "DeepSeek Harness (native dsh; V4.1 Flash)",
-    "river": "RIVER.AI (DeepSeek V4.1 Flash for the DeepSeek Harness; api.river.ai)",
-    "fal": "fal (MiniMax H3 Max video; paid API)",
-    "pixverse": "PixVerse Platform (cloud video; API Credits from platform.pixverse.ai)",
-    "tripo": "Tripo 3D",
-    "meshy": "Meshy",
-    "gemini": "Google Gemini / nanobanana",
-    "openai": "OpenAI (gpt-image-1, vision judge)",
-    "anthropic": "Anthropic (optional judge)",
-    "replicate": "Replicate (optional)",
-    "huggingface": "HuggingFace (hosted TRELLIS Space token)",
-    "moonshot": "Moonshot / Kimi (enables the Kimi K3 chat agent)",
-    "dashscope": "Alibaba DashScope / Qwen (enables the Qwen chat agent)",
+    "openai": "OpenAI (Codex can sign in with an API key)",
+    "anthropic": "Anthropic (Claude Code with an API key)",
 }
 
 
@@ -37,18 +25,6 @@ def agent_notes(cwd: str = ""):
     from .. import cc_session
     return cc_session.agent_notes_catalog(cwd)
 
-
-@router.get("/settings/engine-notes")
-def engine_notes(cwd: str = ""):
-    """The full engine notes, for a subagent that needs the engine (plain text, gated like the notes).
-
-    Subagents get one line pointing here instead of ~11k chars of notes they rarely use; see
-    cc_session._engine_pointer_note."""
-    from fastapi.responses import PlainTextResponse
-    from .. import cc_session
-    notes = cc_session._engine_subagent_notes(cwd)
-    return PlainTextResponse("\n\n".join(notes) if notes else
-                             "No engine notes: every engine switch is off, or this folder has no page a browser can open.")
 
 
 @router.get("/settings")
@@ -77,22 +53,6 @@ def _side_effects(patch: dict[str, Any]) -> None:
         try:
             from .. import web_tools
             web_tools.ensure_installed()
-        except Exception:
-            pass
-    # The forge, the review and the live link render in a headless browser; a PC with neither
-    # Chrome nor Edge gets one fetched the moment one of them is switched on.
-    if patch.get("cc_forge") or patch.get("cc_live") or patch.get("cc_review"):
-        try:
-            from .. import browser_install
-            browser_install.ensure_installed()
-        except Exception:
-            pass
-    # Same for auto-learn: flipping it ON immediately kicks a scan (and the local-LLM
-    # install if needed) so the first learned skills appear without waiting for the loop.
-    if patch.get("cc_autolearn"):
-        try:
-            from .. import autolearn
-            autolearn.run_now()
         except Exception:
             pass
     # Picking an output style must find the file there — write the bundled ones if they're missing.
@@ -309,11 +269,7 @@ def graphify_prebuild(body: GraphifyPrebuild):
 
 @router.get("/keys")
 def list_keys():
-    # also surface any key_names declared by providers / custom specs
     names = dict(KNOWN_KEYS)
-    for p in registry.all_providers():
-        if p.key_name:
-            names.setdefault(p.key_name, p.name)
     return {
         "backend": keychain.backend_name(),
         "keys": [{"name": n, "label": label, "present": keychain.has_key(n)}
@@ -330,12 +286,10 @@ def set_key(name: str, body: KeyBody):
     keychain.set_key(name, body.value)
     from .. import agents
     agents.invalidate()
-    registry.reload()  # availability may change
     return {"ok": True, "present": keychain.has_key(name)}
 
 
 @router.delete("/keys/{name}")
 def delete_key(name: str):
     keychain.delete_key(name)
-    registry.reload()
     return {"ok": True, "present": keychain.has_key(name)}

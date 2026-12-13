@@ -13,7 +13,6 @@ from pydantic import BaseModel
 
 from .. import __version__, keychain
 from ..config import FRONTEND_DIST, settings
-from ..providers.registry import LOAD_ERRORS
 from ..system_stats import collect
 
 router = APIRouter(prefix="/api/system", tags=["system"])
@@ -211,7 +210,7 @@ def _relaunch() -> None:
 
     Windows `execv` is not the image replacement it is on POSIX: the C runtime creates a new
     process and then exits this one, so the two overlap and the replacement can reach bind()
-    while this process still owns port 8777. (This codebase already records execv misbehaving on
+    while this process still owns port 8778. (This codebase already records execv misbehaving on
     Windows, in tools/browse.py, where it mangles a path with spaces.)
 
     A detached spawn makes the order explicit. The child is created, this process exits at once
@@ -250,36 +249,8 @@ def info():
         "version": __version__,
         "keychain_backend": keychain.backend_name(),
         "data_dir": str(settings.path.parent),
-        "provider_load_errors": LOAD_ERRORS,
         "host": settings.get("host"),
         "port": settings.get("port"),
     }
 
 
-@router.get("/gpu")
-def gpu_status():
-    """Live VRAM usage + how long until idle models are auto-released."""
-    from .. import gpu_memory
-    return gpu_memory.vram_status()
-
-
-@router.post("/free-gpu")
-def free_gpu():
-    """Drop cached GPU models now and empty the CUDA allocator (manual reclaim).
-
-    The provider walk inside ``free_now`` reaches the ComfyUI family through
-    ``ComfyUnloadMixin.unload``; the extra forced call is what makes this button mean *everything*.
-    ``free_comfy`` normally skips itself when the card looks empty (a couple of GETs) so the
-    periodic reaper stays quiet — but a model can be offloaded to HOST RAM while the card looks
-    free, and that is precisely the 30 GB a finished video leaves behind. A click is an explicit
-    "hand it all back", so it does not get to be skipped.
-    """
-    from .. import gpu_memory
-    from ..providers.comfy_common import comfy_base, free_comfy
-
-    out = gpu_memory.free_now("manual", force=True)
-    try:
-        out["comfyui"] = free_comfy(comfy_base(), force=True)
-    except Exception as e:  # noqa: BLE001 - the CUDA half already succeeded; report, never raise
-        out["comfyui"] = {"ok": False, "error": str(e)}
-    return out

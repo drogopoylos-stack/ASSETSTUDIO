@@ -61,7 +61,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(cc._note_sig(False), cc._note_sig(False))
         # AND THE LENGTH IS PART OF THE CONTRACT — an inherited session's stored signature is
         # compared positionally, so a different-sized tuple respawns every live session on upgrade.
-        self.assertEqual(len(cc._note_sig(True)), 13)
+        self.assertEqual(len(cc._note_sig(True)), 8)
         self.assertEqual(len(cc._note_sig(True)), len(cc._note_sig(False)))
 
     def test_a_conversation_keeps_its_window_across_a_global_flip(self):
@@ -278,32 +278,6 @@ class MeterWindowTests(unittest.TestCase):
             with patch.object(cc.settings, "get", return_value=True):
                 # a later conversation with no record gets the GLOBAL, not the stale guess
                 self.assertTrue(cc._resolve_window("p", "other", False))
-
-    def test_an_alt_engine_one_shot_send_does_not_crash_after_launch(self):
-        """The window bookkeeping must be readable on the ONE-SHOT path for every engine.
-
-        `fresh` was bound inside the native-Claude branch only, so a Qwen/Kimi one-shot with
-        streaming off raised UnboundLocalError AFTER the process had been spawned and registered —
-        a turn that had already launched and then threw (found by review, 2026-11-16)."""
-        from asset_studio import keychain, spend
-        proc = SimpleNamespace(pid=4321, poll=lambda: 0)
-
-        def setting(k, d=None):
-            return False if k == "cc_streaming" else d
-
-        with tempfile.TemporaryDirectory() as d, \
-                patch.object(mission, "_WINDOW_F", Path(d) / "window.json"), \
-                patch.object(mission, "_window_cache", {"mtime": -1.0, "map": {}}), \
-                patch.object(cc.settings, "get", side_effect=setting), \
-                patch.object(spend, "over_cap", return_value=""), \
-                patch.object(keychain, "has_key", return_value=True), \
-                patch.object(cc, "_snapshot_before_turn"), \
-                patch.object(cc, "_resolve", return_value=(d, None)), \
-                patch.object(cc, "_resolve_node_shim", return_value=None), \
-                patch.object(cc.subprocess, "Popen", return_value=proc):
-            r = cc.send("proj", "hello", agent="qwen", new_session=True)
-        self.assertTrue(r.get("ok"), r)            # launched, not an UnboundLocalError
-        self.assertEqual(r.get("pid"), 4321)
 
     def test_the_window_follows_the_conversation_actually_resumed(self):
         """With no session named, the LIVE process's conversation wins over `newest_session`.

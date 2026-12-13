@@ -78,14 +78,6 @@ class SonnetTests(unittest.TestCase):
             else:
                 self.assertEqual(value(args, "--model"), model)
 
-    def test_other_providers_do_not_get_anthropic_worker(self):
-        for project in ("kimi--test", "qwen--test"):
-            for stream in (False, True):
-                with self.subTest(project=project, stream=stream):
-                    args = self.build(stream, "default", project)
-                    self.assertNotIn("--agents", args)
-                    self.assertNotIn("SONNET DELEGATION", " ".join(args))
-
 
 if __name__ == "__main__":
     unittest.main()

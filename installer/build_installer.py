@@ -1,14 +1,14 @@
-"""Build AssetStudio-Setup-<version>.exe: one installer with everything in it.
+"""Build AssetStudioLight-Setup-<version>.exe: one installer with everything in it.
 
-    python installer/build_installer.py [--version 2026.9.24] [--no-compile]
+    python installer/build_installer.py [--version 2026.12.13] [--no-compile] [--with-settings]
 
 What it stages (in data/installer-build/stage, then compiles with Inno Setup 6):
   - the app, exactly as git would carry it (tracked + untracked-not-ignored files)
   - frontend/dist (the built UI) and frontend/node_modules (Electron and every npm package)
   - runtime/python: a private CPython 3.12 (python-build-standalone), checksum-verified
   - runtime/wheelhouse: every Python package the backend, graphify and Scrapling need, as wheels
-  - runtime/seed-settings.json: THIS PC's settings minus what only means something here (the
-    folders it has open, program paths, API keys never live in settings.json anyway)
+  - with --with-settings only: runtime/seed-settings.json, THIS PC's settings minus what only
+    means something here. Never use it for an installer that other people can download.
 
 What it never stages: data/ (settings with this PC's paths, history, copies of other projects),
 backend/.venv (a venv only works on the PC that made it), .git.
@@ -173,6 +173,7 @@ def main() -> None:
     ap.add_argument("--version", default=_dt.date.today().strftime("%Y.%-m.%-d") if os.name != "nt"
                     else "%d.%d.%d" % (_dt.date.today().year, _dt.date.today().month, _dt.date.today().day))
     ap.add_argument("--no-compile", action="store_true")
+    ap.add_argument("--with-settings", action="store_true", help="carry this PC's settings (private copies only)")
     args = ap.parse_args()
 
     check_ui_fresh()
@@ -194,19 +195,20 @@ def main() -> None:
     robocopy(pydir, STAGE / "runtime" / "python")
     robocopy(wh, STAGE / "runtime" / "wheelhouse")
 
-    seed, dropped = seed_settings()
-    (STAGE / "runtime" / "seed-settings.json").write_text(json.dumps(seed, indent=2), encoding="utf-8")
-    log("settings seed: %d keys; left out as this PC's own: %s" % (len(seed), ", ".join(dropped) or "none"))
-    if "ui_prefs" not in seed:
-        log("  NOTE: no ui_prefs yet - the theme, fonts and status bar come with it once the desktop app "
-            "has run the new UI for a few seconds")
+    if args.with_settings:
+        seed, dropped = seed_settings()
+        (STAGE / "runtime" / "seed-settings.json").write_text(json.dumps(seed, indent=2), encoding="utf-8")
+        log("settings seed: %d keys; left out as this PC's own: %s" % (len(seed), ", ".join(dropped) or "none"))
+        if "ui_prefs" not in seed:
+            log("  NOTE: no ui_prefs yet - the theme, fonts and status bar come with it once the desktop app "
+                "has run the new UI for a few seconds")
 
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
                             text=True).stdout.strip()
     dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True,
                                 text=True).stdout.strip())
     (STAGE / "VERSION.txt").write_text(
-        "Asset Studio %s\nbuilt %s from commit %s%s\n" % (
+        "Asset Studio Light %s\nbuilt %s from commit %s%s\n" % (
             args.version, _dt.datetime.now().isoformat(timespec="seconds"), commit,
             " plus uncommitted changes" if dirty else ""), encoding="utf-8")
 
@@ -217,12 +219,12 @@ def main() -> None:
     if not iscc:
         sys.exit("Inno Setup 6 is not installed: winget install JRSoftware.InnoSetup")
     OUT.mkdir(parents=True, exist_ok=True)
-    log("compiling with %s (several minutes: about a gigabyte goes into one file)" % iscc)
+    log("compiling with %s (several minutes: a few hundred megabytes go into one file)" % iscc)
     r = subprocess.run([str(iscc), "/Q", "/DStageDir=" + str(STAGE), "/DAppVersion=" + args.version,
-                        "/DOutDir=" + str(OUT), str(ROOT / "installer" / "AssetStudio.iss")])
+                        "/DOutDir=" + str(OUT), str(ROOT / "installer" / "AssetStudioLight.iss")])
     if r.returncode != 0:
         sys.exit("ISCC failed (%d)" % r.returncode)
-    exe = OUT / ("AssetStudio-Setup-%s.exe" % args.version)
+    exe = OUT / ("AssetStudioLight-Setup-%s.exe" % args.version)
     size = exe.stat().st_size
     digest = sha256(exe)
     (OUT / (exe.name + ".sha256")).write_text("%s  %s\n" % (digest, exe.name), encoding="utf-8")

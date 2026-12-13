@@ -410,11 +410,7 @@ def classify(procs: dict, listens: dict, defs: list, me: int, services: Optional
 
 
 def _services() -> list[dict]:
-    try:
-        from .services import manager
-        return [{"id": s.id, "name": s.name, "port": s.port} for s in manager.specs()]
-    except Exception:
-        return []
+    return []          # Light has no managed model servers
 
 
 def snapshot() -> dict:
@@ -466,13 +462,6 @@ def stop(ids: list[str], *, servers: bool = True, mcp: bool = True, everything: 
                         refused.append({"id": s["id"], "why": s["why"]})
                     continue
                 ok = False
-                if s["service"]:
-                    try:
-                        from .services import manager
-                        manager.stop(s["service"])
-                        ok = True
-                    except Exception:
-                        ok = False
                 ok = _kill_tree(s["root_pid"]) or ok
                 (stopped if ok else refused).append({"id": s["id"], "label": s["label"], "ram_mb": s["ram_mb"],
                                                       **({} if ok else {"why": "Windows refused"})})

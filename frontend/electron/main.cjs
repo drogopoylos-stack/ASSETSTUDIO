@@ -1,4 +1,4 @@
-// Asset Studio — desktop launcher (localhost backend + native window + system tray).
+// Asset Studio Light — desktop launcher (localhost backend + native window + system tray).
 // Keeps the local FastAPI server architecture, but wraps it in a real program:
 //   • starts the Python backend on launch (no terminal)
 //   • shows it in a native window + a system-tray icon
@@ -12,7 +12,7 @@ const http = require("http");
 const os = require("os");
 const fs = require("fs");
 
-const BACKEND_PORT = process.env.ASSET_STUDIO_PORT || 8777;
+const BACKEND_PORT = process.env.ASSET_STUDIO_PORT || 8778;
 const BACKEND_ORIGIN = `http://127.0.0.1:${BACKEND_PORT}`;
 const DEV_URL = process.env.ELECTRON_START_URL;
 const ICON_PNG = path.join(__dirname, "icon.png");
@@ -49,8 +49,12 @@ function shellLog(msg) {
 // shortcut carries (see "Create Desktop Shortcut.ps1"). Without it, Windows spawns a
 // separate, un-pinnable electron.exe button; with it, "Pin to taskbar" works and the
 // pin relaunches the full app.
-const APP_ID = "AssetStudio";
+const APP_ID = "AssetStudioLight";
 if (process.platform === "win32") app.setAppUserModelId(APP_ID);
+// Its own name and userData folder. The single-instance lock lives in userData, so without this
+// Light and the full Studio would be one "instance" and only one of them could run.
+app.setName("Asset Studio Light");
+app.setPath("userData", path.join(app.getPath("appData"), "asset-studio-light"));
 
 // ---- persisted launcher prefs (LAN / start-on-login) ----------------------
 function cfgPath() { return path.join(app.getPath("userData"), "launcher.json"); }
@@ -72,7 +76,7 @@ function ping(url) {
 //
 // On Windows `.venv/Scripts/python.exe` is a virtualenv REDIRECTOR. It launches the real
 // interpreter as a child and lives on as its parent. We spawn the redirector, so `backendProc`
-// holds the STUB's pid, and the process that owns port 8777 is one level down. Killing the stub
+// holds the STUB's pid, and the process that owns port 8778 is one level down. Killing the stub
 // left the real backend running: /api/health still answered — the survivor answered it — so
 // ensureBackend() concluded "already up" and started nothing. Restart was a no-op that reported
 // success, and the old code kept serving. /api/health now names the pid that is really serving.
@@ -217,7 +221,7 @@ function startWatchdog() {
         + `killing backend (stub ${backendProc ? backendProc.pid : 0}, serving pid ${backendPid})`);
       downSince = 0;
       // killBackend, not backendProc.kill(): the child we hold is the virtualenv STUB, and killing
-      // only the stub left a hung interpreter holding port 8777, so the respawn could not bind.
+      // only the stub left a hung interpreter holding port 8778, so the respawn could not bind.
       killBackend();
       spawnBackend();
       reloadWhenHealthy();
@@ -293,7 +297,7 @@ function lanAddress() {
 // ---- window + tray --------------------------------------------------------
 const SPLASH = "data:text/html," + encodeURIComponent(
   `<body style="margin:0;height:100vh;background:#0b0d12;color:#e6e9f0;font-family:'Segoe UI',system-ui,sans-serif;display:flex;align-items:center;justify-content:center">
-   <div style="text-align:center"><div style="font-size:24px;font-weight:600;letter-spacing:.3px">Asset Studio</div>
+   <div style="text-align:center"><div style="font-size:24px;font-weight:600;letter-spacing:.3px">Asset Studio Light</div>
    <div style="margin-top:12px;color:#8b93a7">Starting…</div></div></body>`);
 const ERROR_HTML = "data:text/html," + encodeURIComponent(
   `<body style="background:#0b0d12;color:#e6e9f0;font-family:sans-serif;padding:40px">
@@ -314,7 +318,7 @@ function focusFront() {
 async function createWindow() {
   win = new BrowserWindow({
     width: 1480, height: 940, minWidth: 1100, minHeight: 700,
-    backgroundColor: "#0b0d12", title: "Asset Studio",
+    backgroundColor: "#0b0d12", title: "Asset Studio Light",
     icon: fs.existsSync(ICON_ICO) ? ICON_ICO : ICON_PNG,
     autoHideMenuBar: true, show: false,
     webPreferences: { contextIsolation: true, preload: path.join(__dirname, "preload.cjs") },
@@ -330,18 +334,12 @@ async function createWindow() {
     // anything external goes to the system browser.
     const internal = url.startsWith(BACKEND_ORIGIN) || (DEV_URL && url.startsWith(DEV_URL));
     if (internal) {
-      // The engine is a viewport with a project rail, an inspector and a history strip beside it.
-      // At the detached-Workspace size those four columns have nowhere to go, so it gets its own
-      // geometry and its own name in the taskbar — it reads as a separate program, which is what
-      // it is.
-      const isEngine = /\/engine(\?|#|$)/.test(url);
       return {
         action: "allow",
         overrideBrowserWindowOptions: {
-          width: isEngine ? 1560 : 1240, height: isEngine ? 980 : 840,
-          minWidth: isEngine ? 980 : 820, minHeight: isEngine ? 640 : 560,
+          width: 1240, height: 840, minWidth: 820, minHeight: 560,
           backgroundColor: "#0b0d12",
-          title: isEngine ? "Studio Engine" : "Asset Studio",
+          title: "Asset Studio Light",
           autoHideMenuBar: true,
           icon: fs.existsSync(ICON_ICO) ? ICON_ICO : ICON_PNG,
           webPreferences: { contextIsolation: true, preload: path.join(__dirname, "preload.cjs") },
@@ -386,7 +384,7 @@ function showWindow() {
 // The in-app "Restart backend" button. It used to POST to the backend, which re-exec'd ITSELF —
 // and that fought this supervisor: the real process ending made the virtualenv stub exit, the
 // exit handler respawned a backend with `restarting` false, and the 6s health watchdog could add
-// a third. Several processes then raced for port 8777 and the card sat on its spinner. Going
+// a third. Several processes then raced for port 8778 and the card sat on its spinner. Going
 // through here instead sets `restarting`, which silences both recovery paths for the duration.
 ipcMain.handle("studio:restart-backend", async () => {
   try {
@@ -430,7 +428,7 @@ function clearFlashOnFocus() {
 
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
-    { label: "Open Asset Studio", click: showWindow },
+    { label: "Open Asset Studio Light", click: showWindow },
     { label: "Open in browser", click: () => shell.openExternal(BACKEND_ORIGIN) },
     { type: "separator" },
     {
@@ -458,7 +456,7 @@ function buildTrayMenu() {
     },
     { type: "separator" },
     { label: "Restart backend", click: () => restartBackend() },
-    { label: "Quit Asset Studio", click: () => { isQuitting = true; killBackend(); app.quit(); } },
+    { label: "Quit Asset Studio Light", click: () => { isQuitting = true; killBackend(); app.quit(); } },
   ]);
 }
 function refreshTray() {
@@ -468,7 +466,7 @@ function refreshTray() {
 function createTray() {
   const img = nativeImage.createFromPath(fs.existsSync(TRAY_PNG) ? TRAY_PNG : ICON_PNG);
   tray = new Tray(img);
-  tray.setToolTip("Asset Studio");
+  tray.setToolTip("Asset Studio Light");
   tray.setContextMenu(buildTrayMenu());
   tray.on("click", showWindow);
   tray.on("double-click", showWindow);
@@ -513,7 +511,7 @@ if (!gotLock) {
     createTray();
     createWindow();
     if (Notification.isSupported()) {
-      new Notification({ title: "Asset Studio is running", body: "It lives in your system tray — click the icon anytime." }).show();
+      new Notification({ title: "Asset Studio Light is running", body: "It lives in your system tray — click the icon anytime." }).show();
     }
   });
 

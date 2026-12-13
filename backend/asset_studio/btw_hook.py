@@ -22,9 +22,8 @@ import sys
 from pathlib import Path
 
 if __package__:
-    from . import agent_glb, heredoc_fix, live_notes, read_shrink
+    from . import heredoc_fix, live_notes, read_shrink
 else:
-    import agent_glb
     import heredoc_fix
     import live_notes
     import read_shrink
@@ -67,12 +66,6 @@ def main() -> int:
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")
     except Exception:
         payload = {}
-    # THE MODEL FILES THIS CALL NAMES, noted before it runs, for the Engine window. An agent that
-    # writes its GLB with a script of its own never reaches the forge's bench, and the person
-    # watching saw an empty grid for the whole job. Every agent and subagent passes through this
-    # hook, so this is the one place that sees all of them. The note file is DATA_DIR/btw/<id>.note.
-    if p:
-        agent_glb.record(payload, Path(p).parent.parent)
     # echo back the event we were actually called for — the same script serves Pre and Post,
     # and a mismatched hookEventName is not a shape the CLI is guaranteed to accept
     event = str(payload.get("hook_event_name") or payload.get("hookEventName") or "PostToolUse")

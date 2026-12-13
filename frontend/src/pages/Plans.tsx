@@ -17,7 +17,7 @@ import type { PlanInfo } from "../types";
 import { Empty, cls, timeAgo } from "../components/ui";
 
 const ENGINE_COLOR: Record<string, string> = {
-  claude: "#d97757", kimi: "#6a5cff", qwen: "#615ced",
+  claude: "#d97757", codex: "#10a37f",
 };
 
 /** Minimal markdown for a plan: headings, bullets, numbered steps, code and bold. */

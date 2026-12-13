@@ -1,0 +1,98 @@
+ASSET STUDIO LIGHT  -  Install it on a new PC
+=============================================
+
+Asset Studio Light is a local workspace for two AI agents: Claude (Claude Code) and
+GPT (Codex). Claude can call GPT, and GPT can call Claude.
+
+It does not contain the catalog, the image / video / 3D generators, ComfyUI, the
+Studio Engine or other AI providers. Those are in the full Asset Studio.
+
+It installs beside the full Asset Studio. It has its own folder, its own data and its
+own port (8778).
+
+
+YOU NEED
+--------
+  * Windows 10 or 11, 64-bit.
+  * An internet connection during the installation.
+  * A Claude account (claude.ai or an Anthropic API key).
+  * A ChatGPT account or an OpenAI API key, for Codex.
+
+
+INSTALL
+-------
+  1. Open  https://github.com/drogopoylos-stack/ASSETSTUDIO/releases
+  2. Open the newest "Asset Studio Light" release.
+  3. Download  AssetStudioLight-Setup-<version>.exe . No GitHub login is necessary.
+  4. Run the file. The file is not code-signed, so Windows can show "Windows
+     protected your PC". Click "More info". Then click "Run anyway".
+  5. Keep the boxes "Claude Code", "Node.js" and "Codex CLI" ticked.
+  6. Wait some minutes. A window shows each step. The last step must show
+     "Setup complete".
+  7. Start "Asset Studio Light" from the Start menu or the desktop.
+
+  The installer needs no administrator rights. It installs to
+  %LOCALAPPDATA%\Programs\Asset Studio Light .
+
+
+SIGN IN (one time)
+------------------
+  1. Claude: open a terminal and type  claude . Follow the sign-in steps.
+     You can also sign in from Settings -> Models in the app.
+  2. Codex: open Settings -> Models and sign in to Codex.
+     You can also type  codex login  in a terminal.
+  API keys are stored in Windows Credential Manager. They do not move from another PC.
+
+
+ADD YOUR OWN SKILLS
+-------------------
+The installer contains the skills that are in the public repository. Your private
+skills are not in it. Move them with a skill pack:
+
+  1. On the old PC, open the Skills tab and click "Export pack". Download the zip file.
+  2. Copy the zip file to the new PC (USB drive or your own cloud drive).
+  3. On the new PC, open the Skills tab and click "Import pack". Select the zip file.
+
+Do not put the zip file in the public GitHub repository.
+
+
+CLAUDE CALLS GPT, GPT CALLS CLAUDE
+----------------------------------
+  * In a Claude chat, ask: "Ask GPT to review this change."
+    Claude runs  codex exec  in a read-only sandbox and reports the answer.
+  * In a Codex chat, ask: "Ask Claude to review this change."
+    Codex runs  claude -p  and reports the answer.
+  * Both calls use your own accounts, and each call uses tokens.
+  * To stop Claude from calling GPT, open Settings -> Plugins and switch off the
+    agent bridge.
+  * Codex can need your approval to run  claude -p , because it starts a program
+    that uses the network. Approve it in the chat.
+
+
+LOGS AND REPAIR
+---------------
+  * Setup logs: data\logs\ in the program folder.
+  * "Asset Studio Light - Setup or repair" in the Start menu runs the setup again.
+  * Tray icon (right-click): Open Asset Studio Light, Open in browser, Allow access
+    from my network (LAN), Start when I log in, Restart backend, Quit.
+
+
+RUN FROM THE SOURCE CODE (not necessary for the installer)
+----------------------------------------------------------
+  1. git clone -b assetstudiolight https://github.com/drogopoylos-stack/ASSETSTUDIO
+  2. Double-click  "Asset Studio Light.vbs" . The first start runs the setup.
+
+
+BUILD THE INSTALLER AGAIN
+-------------------------
+Each push to the branch  assetstudiolight  builds and publishes a new installer
+(.github\workflows\light-installer.yml). To build it on your PC:
+
+    winget install JRSoftware.InnoSetup
+    cd frontend
+    npm ci
+    npm run build
+    cd ..
+    python installer\build_installer.py
+
+The result is in  data\installer-build\Output\ .

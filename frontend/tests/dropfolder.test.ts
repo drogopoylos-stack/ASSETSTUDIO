@@ -47,7 +47,7 @@ eq("an item the page could not classify is still tried",
   const p = planOpen([{ name: "rot-rush", path: "", isDir: true }]);
   ok("a browser tab is told the real reason", !p.ok && /browser tab/.test((p as any).why), JSON.stringify(p));
   ok("...and pointed at the two things that do work",
-     !p.ok && /Open a folder/.test((p as any).why) && /Asset Studio window/.test((p as any).why));
+     !p.ok && /Open a folder/.test((p as any).why) && /Asset Studio Light window/.test((p as any).why));
 }
 {
   // ORDER MATTERS. A browser drop of a FILE must still say "a browser tab cannot see the path",

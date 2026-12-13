@@ -153,36 +153,18 @@ def claude_projects_dir() -> Path:
 # engine gets the same isolation without a single extra line in the feed code.
 KIMI_PREFIX = "kimi--"
 QWEN_PREFIX = "qwen--"
-BUILTIN_ALT_HOMES = {KIMI_PREFIX: "kimi-home", QWEN_PREFIX: "qwen-home", "deepseek-harness--": "deepseek-harness-home",
-                     "antigravity--": "antigravity-home"}
+BUILTIN_ALT_HOMES: dict[str, str] = {}      # Light runs no alternate engine
 ALT_HOMES = BUILTIN_ALT_HOMES      # kept for callers that only need the built-ins
 
 
 def alt_homes() -> dict[str, str]:
-    """{prefix: home dir name} for every alternate engine — built-in and user-added."""
-    out = dict(BUILTIN_ALT_HOMES)
-    try:
-        from . import chat_providers
-        for p in chat_providers.all_providers():
-            pid = str(p.get("id", ""))
-            if pid:
-                out[chat_providers.prefix(pid)] = chat_providers.home_dirname(pid)
-    except Exception:
-        pass
-    return out
+    """{prefix: home dir name} of the alternate engines. Light has none."""
+    return dict(BUILTIN_ALT_HOMES)
 
 
 def _alt_home(dirname: str) -> Path:
     from .config import DATA_DIR
     return DATA_DIR / dirname
-
-
-def kimi_home() -> Path:
-    return _alt_home(BUILTIN_ALT_HOMES[KIMI_PREFIX])
-
-
-def qwen_home() -> Path:
-    return _alt_home(BUILTIN_ALT_HOMES[QWEN_PREFIX])
 
 
 def alt_prefix(project_id: str) -> str:
@@ -1095,7 +1077,7 @@ def _broad_dirs() -> set[Path]:
     return {d.resolve() for d in dirs}
 
 
-def _scan_ports(projects: list[CCProject], self_port: int = 8777) -> list[CCPort]:
+def _scan_ports(projects: list[CCProject], self_port: int = 8778) -> list[CCPort]:
     try:
         import psutil
     except Exception:
@@ -1641,36 +1623,6 @@ def _turn_tokens(entries: list[dict]) -> int:
     return sum(per_call.values())
 
 
-_PROV_WIN: tuple[float, dict[str, int]] = (0.0, {})
-
-
-def _provider_window(model: str) -> int:
-    """The context window a user-added provider declares for this model id, or 0.
-
-    A third-party model name matches none of the built-in patterns below, so without this the
-    meter falls back to 200k and reads as nearly full while the agent still has room. The provider
-    already carries the real number — the same one the CLI is started with."""
-    global _PROV_WIN
-    if not model:
-        return 0
-    age, table = _PROV_WIN
-    if time.time() - age > 5.0:      # cheap: the file is read once per scan, not once per project
-        table = {}
-        try:
-            from . import chat_providers
-            for p in chat_providers.list_for_ui():
-                w = int(p.get("context_window") or 0)
-                if w <= 0:
-                    continue
-                for m in {str(p.get("default_model") or ""), *(str(x) for x in p.get("models") or [])}:
-                    if m:
-                        table[m] = w
-        except Exception:
-            table = {}
-        _PROV_WIN = (time.time(), table)
-    return int(table.get(model, 0))
-
-
 def model_window(model: str, used: int = 0, one_m: Optional[bool] = None) -> int:
     """The context window this model is running with, in tokens.
 
@@ -1690,8 +1642,6 @@ def model_window(model: str, used: int = 0, one_m: Optional[bool] = None) -> int
     """
     ml = (model or "").lower()
     cw = int(settings.get("context_window", 0) or 0)
-    if cw <= 0:
-        cw = _provider_window(model)   # a custom provider knows its own window
     if cw > 0:
         return cw
     # Existing turns above 200k prove an older live session still has its large window.
@@ -3212,27 +3162,18 @@ def project_subagents(project_id: str, session: str = "", with_files: bool = Fal
     the pill, the card and the pane called the Claude module directly, which reads Claude's
     transcript layout and nothing else.
     """
-    from . import delegates
     if engines.native(project_id):
-        return delegates.merge(project_id, engines.native(project_id).subagents(project_id))
+        return engines.native(project_id).subagents(project_id)
     from . import cli_agents, subagents
     data = subagents.list_for(project_id, session=session, with_files=with_files)
     # And the third kind: another model's CLI, launched by the agent from the shell. The /studio
     # skill draws every panel that way, so without this the panel stays empty for the whole of a
     # comic — the longest-running delegation the Studio has.
-    data = cli_agents.merge(project_id, data, session=session)
-    return delegates.merge(project_id, data)
+    return cli_agents.merge(project_id, data, session=session)
 
 
 def project_subagent(project_id: str, agent_id: str, limit: int = 400) -> dict:
     """One agent in full: its own timeline, and what it read, ran and changed."""
-    from . import delegates
-    # A job this conversation handed to another engine (a GPT image model, ComfyUI, Tripo) is a
-    # delegation with no transcript of its own; its timeline is the job's log. `None` means the
-    # id is not one of those, and the engine's own reader answers.
-    own = delegates.detail(project_id, agent_id, limit=limit)
-    if own is not None:
-        return own
     from . import cli_agents
     own = cli_agents.detail(project_id, agent_id, limit=limit)
     if own is not None:

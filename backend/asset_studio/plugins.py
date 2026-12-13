@@ -26,101 +26,97 @@ from .config import settings
 CORE = {"workspace", "settings"}
 
 PLUGINS: list[dict[str, Any]] = [
-    # ── Core ────────────────────────────────────────────────────────────────
-    {"id": "workspace", "kind": "tab", "group": "Core", "label": "Workspace",
-     "desc": "The file explorer, editor and the Claude chat that works inside a project."},
-    {"id": "settings", "kind": "tab", "group": "Core", "label": "Settings",
-     "desc": "This screen."},
-
-    # ── AI agents ───────────────────────────────────────────────────────────
-    {"id": "mission", "kind": "tab", "group": "AI agents", "label": "Mission Control",
-     "desc": "One live card per project: several agents working at the same time, each with its own feed."},
-    {"id": "workflows", "kind": "tab", "group": "AI agents", "label": "Workflows",
-     "desc": "Live view of a Workflow run — every phase, every subagent, tokens and stalls."},
-    {"id": "chat", "kind": "tab", "group": "AI agents", "label": "Ask AI",
-     "desc": "A plain chat with an AI model, outside any project folder."},
-    {"id": "plans", "kind": "tab", "group": "AI agents", "label": "Plans",
-     "desc": "Every plan an agent wrote in plan mode, with its build phases. Read it, then send it to build."},
-
-    # ── Asset generation ────────────────────────────────────────────────────
-    {"id": "dashboard", "kind": "tab", "group": "Asset generation", "label": "Dashboard",
-     "desc": "Overview of recent assets, jobs and disk use."},
-    {"id": "image", "kind": "tab", "group": "Asset generation", "label": "Image",
-     "desc": "Text to image with the local ComfyUI presets or a paid API."},
-    {"id": "video", "kind": "tab", "group": "Asset generation", "label": "Video",
-     "desc": "Direct videos with MiniMax H3: timeline, CUTs and image, video or audio references in local ComfyUI."},
-    {"id": "studio2d", "kind": "tab", "group": "Asset generation", "label": "2D Studio",
-     "desc": "Clean up a 2D image: cut out the background, upscale, SAM2 masks."},
-    {"id": "studio3d", "kind": "tab", "group": "Asset generation", "label": "3D Studio",
-     "desc": "Image to 3D mesh (Hunyuan3D, TRELLIS, Tripo, Meshy)."},
-    {"id": "texture", "kind": "tab", "group": "Asset generation", "label": "Texture",
-     "desc": "Paint textures onto an untextured mesh."},
-    {"id": "rig", "kind": "tab", "group": "Asset generation", "label": "Rig & Animate",
-     "desc": "Auto-rig a character mesh and apply animations."},
-    {"id": "pipeline", "kind": "tab", "group": "Asset generation", "label": "Pipeline",
-     "desc": "Chain the stages together: prompt to a finished, optimised game asset."},
-    {"id": "catalog", "kind": "tab", "group": "Asset generation", "label": "Catalog",
-     "desc": "Everything the Studio has generated, searchable, with tags and licences."},
-    {"id": "compare", "kind": "tab", "group": "Asset generation", "label": "Compare",
-     "desc": "Put two results side by side and pick the better one."},
-
-    # ── System ──────────────────────────────────────────────────────────────
-    {"id": "jobs", "kind": "tab", "group": "System", "label": "Jobs",
-     "desc": "The generation queue: what is running, what failed, what it cost."},
-    {"id": "servers", "kind": "tab", "group": "System", "label": "Servers",
-     "desc": "Start and stop local model servers (ComfyUI, TRELLIS, Hunyuan3D)."},
-
-    # ── Chat helpers (prompt overlays sent with every message) ───────────────
-    {"id": "cc_streaming", "kind": "service", "group": "Chat helpers", "setting": "cc_streaming",
-     "label": "Live streaming chat",
-     "desc": "Keep one agent process alive per project so answers stream in as they are written. "
-             "Off = one process per message, which is slower to start and loses the live feed."},
-    {"id": "cc_graphify", "kind": "service", "group": "Chat helpers", "setting": "cc_graphify",
-     "label": "Graphify code graph",
-     "desc": "Build a queryable map of the project and tell the agent to read it instead of grepping "
-             "the whole repo. The single biggest token saving on a large codebase."},
-    {"id": "cc_memory", "kind": "service", "group": "Chat helpers", "setting": "cc_memory",
-     "label": "Auto-memory",
-     "desc": "Give the agent the notes it saved about you and this project in earlier sessions."},
-    {"id": "cc_autolearn", "kind": "service", "group": "Chat helpers", "setting": "cc_autolearn",
-     "label": "Auto-learn skills",
-     "desc": "Watch finished work for reusable build patterns and save them as skills. Runs on a "
-             "local model, so it costs no API tokens."},
-    {"id": "cc_1m", "kind": "service", "group": "Chat helpers", "setting": "cc_1m",
-     "label": "1M context window",
+    {"id": 'workspace',
+     "kind": 'tab',
+     "group": 'Core',
+     "label": 'Workspace',
+     "desc": 'The file explorer, editor and the Claude chat that works inside a project.'},
+    {"id": 'settings',
+     "kind": 'tab',
+     "group": 'Core',
+     "label": 'Settings',
+     "desc": 'This screen.'},
+    {"id": 'mission',
+     "kind": 'tab',
+     "group": 'AI agents',
+     "label": 'Mission Control',
+     "desc": 'One live card per project: several agents working at the same time, each with its own feed.'},
+    {"id": 'cc_agent_bridge',
+     "kind": 'service',
+     "group": 'Chat helpers',
+     "setting": 'cc_agent_bridge',
+     "label": 'Claude and GPT agents',
+     "desc": 'Tell Claude how to call Codex agents, and Codex how to call Claude agents.'},
+    {"id": 'workflows',
+     "kind": 'tab',
+     "group": 'AI agents',
+     "label": 'Workflows',
+     "desc": 'Live view of a Workflow run — every phase, every subagent, tokens and stalls.'},
+    {"id": 'plans',
+     "kind": 'tab',
+     "group": 'AI agents',
+     "label": 'Plans',
+     "desc": 'Every plan an agent wrote in plan mode, with its build phases. Read it, then send it to build.'},
+    {"id": 'dashboard',
+     "kind": 'tab',
+     "group": 'AI agents',
+     "label": 'Dashboard',
+     "desc": 'Sessions, usage, cost and plan limits.'},
+    {"id": 'cc_streaming',
+     "kind": 'service',
+     "group": 'Chat helpers',
+     "setting": 'cc_streaming',
+     "label": 'Live streaming chat',
+     "desc": 'Keep one agent process alive per project so answers stream in as they are written. Off = one process per message, which is slower to start and loses the live feed.'},
+    {"id": 'cc_graphify',
+     "kind": 'service',
+     "group": 'Chat helpers',
+     "setting": 'cc_graphify',
+     "label": 'Graphify code graph',
+     "desc": 'Build a queryable map of the project and tell the agent to read it instead of grepping the whole repo. The single biggest token saving on a large codebase.'},
+    {"id": 'cc_memory',
+     "kind": 'service',
+     "group": 'Chat helpers',
+     "setting": 'cc_memory',
+     "label": 'Auto-memory',
+     "desc": 'Give the agent the notes it saved about you and this project in earlier sessions.'},
+    {"id": 'cc_1m',
+     "kind": 'service',
+     "group": 'Chat helpers',
+     "setting": 'cc_1m',
+     "label": '1M context window',
      "desc": "Ask for Claude's 1M-token window instead of 200k. Included on Max plans for Opus."},
-    {"id": "cc_fable_efficient", "kind": "service", "group": "Chat helpers", "setting": "cc_fable_efficient",
-     "label": "Token economy",
-     "desc": "On Claude sessions, add a short instruction to act instead of re-surveying the repo, "
-             "and to batch shell commands — commands run one at a time each re-send the whole "
-             "conversation. Changes style only, never reasoning depth."},
-    {"id": "cc_prompt_snapshot", "kind": "service", "group": "Chat helpers", "setting": "cc_prompt_snapshot",
-     "label": "Reuse the system prompt",
-     "desc": "Record the system prompt once per conversation and replay it word for word, so the "
-             "prompt cache keeps its prefix across resumes and day boundaries. The Studio still "
-             "sends the new text on the one launch where you change a setting above. Needs CLI "
-             "2.1.257 or newer."},
-    {"id": "studio_tools_prompt", "kind": "service", "group": "Chat helpers", "setting": "studio_tools_prompt",
-     "label": "Studio generator API",
-     "desc": "Tell the agent it can generate images and 3D models by calling the Studio's own "
-             "API. Only applies when at least one generator tab (Image, 2D, 3D, Texture, Rig, "
-             "Pipeline) is on — with all of them off the agent is never told the API exists."},
-
-    # ── Background services ─────────────────────────────────────────────────
-    {"id": "voice_enabled", "kind": "service", "group": "Background services", "setting": "voice_enabled",
-     "label": "Voice input",
-     "desc": "The microphone button in the chat box. Runs Whisper locally; the model is downloaded "
-             "on first use and holds GPU memory while loaded."},
-    {"id": "sweep_browser_windows", "kind": "service", "group": "Background services",
-     "setting": "sweep_browser_windows", "label": "Stray-window sweeper",
-     "desc": "Move automation browser windows that open themselves off your main screen. Turn it off "
-             "if you want test scripts to open in front of you."},
-    {"id": "auto_start_services", "kind": "service", "group": "Background services", "setting": "auto_start_services",
-     "label": "Auto-start local servers",
-     "desc": "Start a local model server by itself when a job needs it."},
-    {"id": "telemetry", "kind": "service", "group": "Background services", "setting": "telemetry",
-     "label": "Telemetry", "default": False,
-     "desc": "Off by default. Nothing leaves this machine while it is off."},
+    {"id": 'cc_fable_efficient',
+     "kind": 'service',
+     "group": 'Chat helpers',
+     "setting": 'cc_fable_efficient',
+     "label": 'Token economy',
+     "desc": 'On Claude sessions, add a short instruction to act instead of re-surveying the repo, and to batch shell commands — commands run one at a time each re-send the whole conversation. Changes style only, never reasoning depth.'},
+    {"id": 'cc_prompt_snapshot',
+     "kind": 'service',
+     "group": 'Chat helpers',
+     "setting": 'cc_prompt_snapshot',
+     "label": 'Reuse the system prompt',
+     "desc": 'Record the system prompt once per conversation and replay it word for word, so the prompt cache keeps its prefix across resumes and day boundaries. The Studio still sends the new text on the one launch where you change a setting above. Needs CLI 2.1.257 or newer.'},
+    {"id": 'voice_enabled',
+     "kind": 'service',
+     "group": 'Background services',
+     "setting": 'voice_enabled',
+     "label": 'Voice input',
+     "desc": 'The microphone button in the chat box. Runs Whisper locally; the model is downloaded on first use and holds GPU memory while loaded.'},
+    {"id": 'sweep_browser_windows',
+     "kind": 'service',
+     "group": 'Background services',
+     "setting": 'sweep_browser_windows',
+     "label": 'Stray-window sweeper',
+     "desc": 'Move automation browser windows that open themselves off your main screen. Turn it off if you want test scripts to open in front of you.'},
+    {"id": 'telemetry',
+     "kind": 'service',
+     "group": 'Background services',
+     "setting": 'telemetry',
+     "label": 'Telemetry',
+     "default": False,
+     "desc": 'Off by default. Nothing leaves this machine while it is off.'},
 ]
 
 _BY_ID = {p["id"]: p for p in PLUGINS}
@@ -143,22 +139,6 @@ def enabled(pid: str) -> bool:
     if p["kind"] == "service":
         return bool(settings.get(str(p["setting"]), default))
     return bool(_tab_state().get(pid, default))
-
-
-# The surfaces that actually GENERATE. Dashboard, Catalog and Compare only look at results, so
-# having them on says nothing about wanting an image made.
-GENERATORS = {"image", "studio2d", "studio3d", "texture", "rig", "pipeline"}
-
-
-def generation_available() -> bool:
-    """Is any asset generator switched on in Settings?
-
-    The system-prompt note describing the generator API was gated only on its own toggle, which
-    defaults to on. So a user who had turned off every generation tab was still told the API
-    existed — and the agent used it, in about nine requests out of ten on a game project. A
-    capability that is not in the app should not be in the prompt either: if it is switched off,
-    the agent should not know it is there at all, rather than know and be asked not to."""
-    return any(enabled(p) for p in GENERATORS)
 
 
 def enabled_tabs() -> list[str]:

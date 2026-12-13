@@ -18,13 +18,11 @@ import { cls, pollWhileVisible } from "./ui";
 //      machine one session's 1,552 round trips came to $316: Bash alone was 455 of them and $101
 //      (32%), deliberation before an action was $88 (28%), and the phases panel's bookkeeping was
 //      104 calls and $15.65. None of that is visible from a project total.
-//   3. WHAT STOPS IT — the monthly cap, which until now was checked ONLY against paid
-//      asset-generation jobs and could not be set from the UI at all, and the token budgets, which
-//      were declared in settings and read by nothing.
+//   3. WHAT STOPS IT — the monthly cap and the token budgets.
 //
 // A model with no rate in the Studio's rate card is shown as "not priced" rather than $0.00. The
 // tokens are real; the dollars are unmeasured. Reporting unmeasured as zero is exactly the lie
-// that hid Codex and DeepSeek from this screen in the first place.
+// that hid Codex from this screen in the first place.
 
 type Spend = {
   total: number; today: number; month?: number; turns: number; projects: number;
@@ -65,15 +63,6 @@ export default function CostPanel({ spend, onChanged }: { spend: Spend | null; o
   const [err, setErr] = useState("");
   const [cap, setCap] = useState("");
   const [budgets, setBudgets] = useState<Record<string, string>>({});
-  // THE MACHINE GUARDS, in the same tab as the money one, because "what stops a job" is one
-  // question with two answers: a remote job is stopped by money, a LOCAL job by this PC's RAM and
-  // disk. They were enforced by the backend before they were visible here — which is the same as
-  // not being settable, since the refusal message told people to change a setting they could not
-  // find. The numbers are not a nicety: one MiniMax H3 clip holds ~30.8 GB of private working set,
-  // and the second heavyweight job on top of it pushes the rest of the system into the page file.
-  const [diskFloor, setDiskFloor] = useState("");
-  const [ramFloor, setRamFloor] = useState("");
-  const [serialize, setSerialize] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState("");
 
@@ -82,9 +71,6 @@ export default function CostPanel({ spend, onChanged }: { spend: Spend | null; o
   useEffect(() => {
     api.settings().then((s: any) => {
       setCap(s?.monthly_spend_cap_usd ? String(s.monthly_spend_cap_usd) : "");
-      setDiskFloor(s?.min_free_gb != null ? String(s.min_free_gb) : "");
-      setRamFloor(s?.min_free_ram_gb != null ? String(s.min_free_ram_gb) : "");
-      setSerialize(s?.serialize_local_jobs !== false);
       const b = s?.usage_budgets || {};
       setBudgets({ session: b.session ? String(b.session) : "", daily: b.daily ? String(b.daily) : "",
                    weekly: b.weekly ? String(b.weekly) : "" });
@@ -118,9 +104,6 @@ export default function CostPanel({ spend, onChanged }: { spend: Spend | null; o
     try {
       const patch: any = {
         monthly_spend_cap_usd: Number(cap) || 0,
-        min_free_gb: Number(diskFloor) || 0,
-        min_free_ram_gb: Number(ramFloor) || 0,
-        serialize_local_jobs: serialize,
         usage_budgets: Object.fromEntries(
           Object.entries(budgets).filter(([, v]) => Number(v) > 0).map(([k, v]) => [k, Number(v)])),
       };
@@ -324,10 +307,8 @@ export default function CostPanel({ spend, onChanged }: { spend: Spend | null; o
       {tab === "limits" && (
         <div className="space-y-4 max-w-2xl">
           <p className="text-[11px] text-muted leading-snug">
-            Agent turns had <strong className="text-text">no cost guard at all</strong>: the app's only
-            cap was checked against paid asset-generation jobs, and agent spend — the larger number by
-            far — was covered by nothing. This is that guard, and it covers every engine the Studio
-            drives, because they all reach the session layer through one door.
+            The money cap blocks a send from any agent once this month's spend reaches it. The token
+            budgets are gauges only.
           </p>
 
           <div className="grid sm:grid-cols-2 gap-4">
@@ -371,53 +352,6 @@ export default function CostPanel({ spend, onChanged }: { spend: Spend | null; o
             </div>
           )}
 
-          {/* WHAT KEEPS THE PC USABLE. The queue enforced all three of these before they were
-              visible anywhere, so its refusal sentence — "lower min_free_ram_gb in Settings" —
-              pointed at a setting that did not exist in the UI. A guard nobody can find is a
-              guard nobody can tune. */}
-          <div className="border-t border-line pt-3 space-y-3">
-            <div>
-              <div className="text-sm font-medium">Machine guards</div>
-              <p className="text-[10px] text-muted/70 leading-snug mt-0.5">
-                What stops a <strong className="text-text">local</strong> job. A local generator runs
-                on this PC's own card, so the failure it prevents is not a bill — it is the whole
-                desktop going unresponsive, because a second heavyweight job pushes everything else
-                into the page file. 0 turns a floor off.
-              </p>
-            </div>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div>
-                <label className="label">Free RAM floor (GB)</label>
-                <input className="input !py-1.5 text-sm" inputMode="decimal" placeholder="0 = off"
-                  value={ramFloor} onChange={(e) => setRamFloor(e.target.value)} />
-                <p className="text-[10px] text-muted/70 mt-1">
-                  A local job is refused below this much free memory. One H3 video clip holds roughly
-                  30 GB of private working set on its own.
-                </p>
-              </div>
-              <div>
-                <label className="label">Free disk floor (GB)</label>
-                <input className="input !py-1.5 text-sm" inputMode="decimal" placeholder="0 = off"
-                  value={diskFloor} onChange={(e) => setDiskFloor(e.target.value)} />
-                <p className="text-[10px] text-muted/70 mt-1">
-                  Every generation is refused below this much free space, local or remote.
-                </p>
-              </div>
-            </div>
-            <label className="flex items-start gap-2 cursor-pointer">
-              <input type="checkbox" className="mt-0.5" checked={serialize}
-                onChange={(e) => setSerialize(e.target.checked)} />
-              <span className="text-[11px] leading-snug">
-                <span className="text-text">One local job at a time</span>
-                <span className="block text-[10px] text-muted/70">
-                  Two local jobs share one card, and the second makes ComfyUI offload the first model
-                  into host RAM — slower, and exactly what the RAM floor above guards against.
-                  Remote jobs still overlap. Off is for someone splitting two GPUs by hand.
-                </span>
-              </span>
-            </label>
-          </div>
-
           <div className="flex items-center gap-2">
             <button className="btn-primary !py-1.5 !px-3 text-sm" onClick={saveLimits} disabled={saving}>
               {saving ? <Loader2 size={13} className="animate-spin" /> : null} Save limits
@@ -425,13 +359,6 @@ export default function CostPanel({ spend, onChanged }: { spend: Spend | null; o
             {saved && <span className="text-xs text-ok">{saved}</span>}
           </div>
 
-          <div className="text-[10px] text-muted/70 border-t border-line pt-2 leading-snug">
-            <strong className="text-muted">Policy, not yet enforced:</strong> per-task routing — send
-            routine work (reading, grepping, summarising, test triage) to a local model and reserve a
-            front-line model for architecture — needs a local engine configured under
-            Settings → Models (the Ollama and LM Studio presets are already there) and a rule set this
-            panel does not yet write. It is listed here so the switch has an obvious home.
-          </div>
         </div>
       )}
     </div>

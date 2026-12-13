@@ -44,11 +44,11 @@ export function ModelBadge({ model: modelProp, projectId, folderId, className, c
 
   // THIS pane's settings, the ones its own chat box sends: the folder's model and that model's own
   // effort. This read the agent-wide keys - the last choice made in ANY folder - so the header said
-  // "high" above a chat box set to max. The engine is the feed's (a "kimi--" feed shows Kimi's).
+  // "high" above a chat box set to max. The engine is the feed's (a "codex--" feed shows Codex's).
   const folder = folderId || projectId || "";
   const agentSel = feedAgent(projectId || folder, folder);
   const selModel = readPref("model", folder, agentSel, "default");
-  const fallbackName = agentSel === "kimi" ? "Kimi K3" : agentSel === "codex" ? "Codex" : agentSel === "deepseek-harness" ? "DeepSeek V4.1 Flash" : agentSel === "antigravity" ? "Antigravity" : "Claude";
+  const fallbackName = agentSel === "codex" ? "Codex" : "Claude";
   const name = friendlyModel(model) || (selModel !== "default" ? friendlyModel(selModel) || selModel : fallbackName);
   const eff = readEffort(folder, agentSel, selModel);
   const effLabel = EFFORT_LABEL[eff] || "";

@@ -1,14 +1,14 @@
-# Creates a Desktop + Start-Menu shortcut to the silent Asset Studio launcher, with the
+# Creates a Desktop + Start-Menu shortcut to the silent Asset Studio Light launcher, with the
 # app icon AND a fixed AppUserModelID. The AUMID must match the one the Electron app sets
-# (app.setAppUserModelId("AssetStudio")) so Windows groups the running window UNDER this
+# (app.setAppUserModelId("AssetStudioLight")) so Windows groups the running window UNDER this
 # shortcut — that's what makes "Pin to taskbar" work and relaunch the full app instead of
 # spawning a separate, broken electron.exe button.
 #   Run once:  right-click -> Run with PowerShell.  Then PIN THE SHORTCUT (not the running app).
 $ErrorActionPreference = "Stop"
 $root  = $PSScriptRoot
-$vbs   = Join-Path $root "Asset Studio.vbs"
+$vbs   = Join-Path $root "Asset Studio Light.vbs"
 $icon  = Join-Path $root "frontend\electron\icon.ico"
-$AUMID = "AssetStudio"
+$AUMID = "AssetStudioLight"
 
 if (-not (Test-Path $vbs)) { Write-Host "Launcher not found: $vbs" -ForegroundColor Red; exit 1 }
 
@@ -58,18 +58,18 @@ $targets = @(
     (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs')
 )
 foreach ($dir in $targets) {
-    $lnk = Join-Path $dir 'Asset Studio.lnk'
+    $lnk = Join-Path $dir 'Asset Studio Light.lnk'
     $sc  = $ws.CreateShortcut($lnk)
     $sc.TargetPath       = "wscript.exe"
     $sc.Arguments        = '"' + $vbs + '"'
     $sc.WorkingDirectory = $root
     if (Test-Path $icon) { $sc.IconLocation = $icon }
-    $sc.Description       = "Asset Studio"
+    $sc.Description       = "Asset Studio Light"
     $sc.Save()
     # stamp the matching AppUserModelID so the taskbar can pin + group it correctly
     try { [LnkAumid.Setter]::Set($lnk, $AUMID); Write-Host "Created (pinnable): $lnk" -ForegroundColor Green }
     catch { Write-Host "Created: $lnk  (AppID stamp skipped: $($_.Exception.Message))" -ForegroundColor Yellow }
 }
 Write-Host ""
-Write-Host "Done. To pin: right-click 'Asset Studio' (Desktop or Start) -> Pin to taskbar." -ForegroundColor Cyan
+Write-Host "Done. To pin: right-click 'Asset Studio Light' (Desktop or Start) -> Pin to taskbar." -ForegroundColor Cyan
 Write-Host "Pin the SHORTCUT (not the running window). Closing the app keeps it in the tray; the pin relaunches it." -ForegroundColor DarkGray

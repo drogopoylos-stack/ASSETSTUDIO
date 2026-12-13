@@ -1,112 +1,4 @@
-// Mirrors backend/asset_studio/models.py — keep in sync.
-
-export type StageType =
-  | "image2d"
-  | "video"
-  | "process2d"
-  | "gen3d"
-  | "texture"
-  | "rig"
-  | "optimize"
-  | "qa";
-
-export type ProviderKind = "local" | "api";
-export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "canceled";
-export type AssetType =
-  | "image"
-  | "video"
-  | "model"
-  | "texture"
-  | "atlas"
-  | "animation"
-  | "render"
-  | "other";
-
-export interface ProviderParam {
-  name: string;
-  label: string;
-  type: "string" | "text" | "int" | "float" | "bool" | "select" | "seed" | "file";
-  default?: unknown;
-  min?: number;
-  max?: number;
-  step?: number;
-  options?: string[];
-  description?: string;
-  group?: string;
-}
-
-export interface ProviderInfo {
-  id: string;
-  name: string;
-  stage: StageType;
-  kind: ProviderKind;
-  requires_key: boolean;
-  key_name?: string | null;
-  available: boolean;
-  available_reason: string;
-  description: string;
-  license_note: string;
-  commercial_ok?: boolean | null;
-  cost_hint: string;
-  homepage: string;
-  params: ProviderParam[];
-}
-
-export interface Asset {
-  id: string;
-  name: string;
-  stage: StageType;
-  type: AssetType;
-  path: string;
-  preview_path?: string | null;
-  size_bytes: number;
-  meta: Record<string, any>;
-  tags: string[];
-  target_game: string;
-  provider_id: string;
-  prompt: string;
-  seed?: number | null;
-  license: string;
-  commercial_ok?: boolean | null;
-  cost: number;
-  job_id?: string | null;
-  parent_id?: string | null;
-  created_at: number;
-  category?: string;   // library shelf: "weapon", "enemy", "main-character"... "" = unsorted
-}
-
-export interface Job {
-  id: string;
-  stage: StageType;
-  provider_id: string;
-  status: JobStatus;
-  progress: number;
-  step: string;
-  eta_seconds?: number | null;
-  params: Record<string, any>;
-  inputs: string[];
-  label: string;
-  target_game: string;
-  tags: string[];
-  outputs: Asset[];
-  cost: number;
-  error: string;
-  error_hint?: string;
-  logs: string[];
-  created_at: number;
-  started_at?: number | null;
-  finished_at?: number | null;
-}
-
-export interface JobRequest {
-  stage: StageType;
-  provider_id: string;
-  params?: Record<string, any>;
-  inputs?: string[];
-  label?: string;
-  target_game?: string;
-  tags?: string[];
-}
+// The shapes the backend sends.
 
 export interface GPUStat {
   index: number;
@@ -138,52 +30,14 @@ export interface SystemStats {
   timestamp: number;
 }
 
-export interface JudgeResult {
-  score: number;
-  accept: boolean;
-  reasoning: string;
-  suggestions: string;
-}
-
-export interface AgentIteration {
-  index: number;
-  provider_id: string;
-  job_id?: string | null;
-  asset_id?: string | null;
-  judge?: JudgeResult | null;
-}
-
-export interface AgentRun {
-  id: string;
-  goal: any;
-  status: JobStatus;
-  iterations: AgentIteration[];
-  best_asset_id?: string | null;
-  best_score: number;
-  error: string;
-  created_at: number;
-  finished_at?: number | null;
-}
-
 export type WSEventType =
   | "hello"
-  | "job_update"
-  | "job_log"
-  | "asset_created"
   | "stats"
-  | "agent_update"
   | "cc_live";
 
 export interface WSEvent {
   type: WSEventType;
-  job_id?: string | null;
-  status?: JobStatus | null;
-  progress?: number | null;
-  step?: string | null;
-  eta_seconds?: number | null;
   message?: string | null;
-  asset?: Asset | null;
-  job?: Job | null;
   data?: Record<string, any> | null;
 }
 
@@ -191,24 +45,6 @@ export interface KeyInfo {
   name: string;
   label: string;
   present: boolean;
-}
-
-export interface ServiceStatus {
-  id: string;
-  name: string;
-  state: "stopped" | "starting" | "running" | "unreachable";
-  reachable: boolean;
-  managed: boolean;
-  pid?: number | null;
-  port?: number | null;
-  health_url: string;
-  command: string;
-  cwd: string;
-  autostart: boolean;
-  configured: boolean;
-  powers: string[];
-  last_error: string;
-  docs: string;
 }
 
 // --- Running now: local servers and MCP helpers (backend/asset_studio/local_servers.py) ----------
@@ -444,7 +280,7 @@ export interface TreeEntry {
 }
 export interface FileResult {
   path: string;
-  /** "model" = .glb/.gltf, rendered by <model-viewer> instead of the code editor */
+  /** "model" = .glb/.gltf: shown like any other binary file */
   kind: "text" | "image" | "binary" | "toobig" | "model";
   text?: string;
   size: number;
@@ -571,18 +407,10 @@ export interface SubAgent {
     added: number; removed: number; other: number;
   };
   touched?: { edited: { path: string; times: number }[]; read: { path: string; times: number }[]; commands: number };
-  /** "studio" when this is not a Task agent at all but work the conversation handed to another
-   *  engine through the Studio's job queue - a GPT image, a 3D model, a texture. Same card, so it
-   *  can be watched and opened like any other delegation; the chip says where it ran.
-   *  "cli" is the third kind: another model's command line, launched by the agent itself. */
+  /** "cli" when this is not a Task agent but another model's command line, launched by the agent. */
   source?: string;
   /** the shell line behind a `source: "cli"` card - what was launched, and with which model */
   command?: string;
-  /** the queue job behind a `source: "studio"` card, for the Jobs page */
-  job_id?: string;
-  /** 0..1 while that job runs */
-  progress?: number;
-  step?: string;
 }
 
 export interface SubAgentDetail {
@@ -649,11 +477,9 @@ export interface UsageLimit {
 export interface UsageAccount {
   id: string;
   name: string;
-  kind: "plan" | "balance";
-  /** how to connect it: the Claude login, the Codex sign-in, or an API key in `key` */
-  connect: "claude" | "codex" | "key";
-  key?: string;
-  key_url?: string;
+  kind: "plan";
+  /** how to connect it: the Claude login or the Codex sign-in */
+  connect: "claude" | "codex";
   hint?: string;
   connected: boolean;
 }
@@ -666,7 +492,7 @@ export interface UsageSummary {
   /** the canonical per-bucket list, including the per-model ones `windows` does not carry */
   limits?: UsageLimit[];
   extra_usage?: { enabled: boolean; used_credits?: number | null; monthly_limit?: number | null; currency?: string | null } | null;
-  /** a pay-as-you-go API account (DeepSeek, Kimi, OpenRouter): the money left, not a window */
+  /** a pay-as-you-go API account: the money left, not a window */
   balance?: { amount: number; currency: string; limit?: number | null; used?: number | null; detail?: string; ok?: boolean };
   /** the key has no limit, so only `balance.used` is a real number */
   balance_unknown?: boolean;
@@ -770,7 +596,7 @@ export interface AgentInfo {
   install_url: string;
   custom?: boolean;      // added by the user in Settings → Models
   protocol?: string;     // "anthropic" | "openai"
-  models?: [string, string][];  // the account's own model list, when the CLI can say (Antigravity, Gemini CLI)
+  models?: [string, string][];  // the account's own model list, when the CLI can say
 }
 
 /** Codex in the chat box (GET /api/codex/status): installed, which version, signed in and how,
@@ -834,31 +660,6 @@ export interface PluginInfo {
   setting: string;       // the settings key a service toggle writes
 }
 
-// --- chat providers: any model, in the workspace, like Claude --------------
-export interface ChatProvider {
-  id: string;
-  name: string;
-  vendor: string;
-  protocol: string;      // "anthropic" = spoken directly | "openai" = through the bridge
-  base_url: string;
-  models: string[];
-  default_model: string;
-  context_window: number;   // 0 = unknown, so the agent keeps its safe 200k assumption
-  color: string;
-  note: string;
-  key_url: string;
-  preset?: string;
-  force_stream?: boolean;   // stream to the provider even when the caller wants one whole answer
-  session_with?: string;             // id of the provider whose chat history this one shares
-  fallback_models?: string[];        // tried, in order, when the first cannot serve the request
-  provider_routing?: Record<string, unknown>;   // the gateway's own `provider` object, verbatim
-  limits?: { limit?: number; remaining?: number; reset?: number; at?: number };
-  has_key?: boolean;
-  agent_id?: string;
-}
-
-export type ChatProviderInput = Omit<ChatProvider, "has_key" | "agent_id"> & { api_key?: string };
-
 // --- localhost: which page in a project IS the app --------------------------
 export interface EntryInfo {
   path: string;
@@ -876,7 +677,7 @@ export interface EntryInfo {
 // --- plans written in plan mode --------------------------------------------
 export interface PlanInfo {
   id: string;
-  engine: string;        // which agent wrote it (claude / kimi / a custom provider)
+  engine: string;        // which agent wrote it (claude / codex)
   file: string;
   name: string;
   title: string;
@@ -948,33 +749,6 @@ export interface SkillPackImport {
   ignored: number;
 }
 
-export interface SetupTask {
-  id: string;
-  name: string;
-  kind: string;
-  desc: string;
-  installed: boolean;
-  restart: boolean;
-  running?: boolean;
-  needs_restart?: boolean;
-  requires?: string;
-  link: string;
-}
-
-export interface Generator {
-  id: string;
-  name: string;
-  kind: "2d" | "3d" | "splat";
-  license: string;
-  vram: string;
-  node: string;
-  homepage: string;
-  notes: string;
-  installed?: boolean;
-  status_label?: string;
-  detail?: string;
-}
-
 export interface Session {
   id: string;
   ts: number;
@@ -1023,24 +797,6 @@ export interface MissionOverview {
   generated_at?: number;
 }
 
-export const STAGES: { id: StageType; label: string }[] = [
-  { id: "image2d", label: "2D Image" },
-  { id: "video", label: "Video" },
-  { id: "process2d", label: "2D Process" },
-  { id: "gen3d", label: "3D Generate" },
-  { id: "texture", label: "Texture" },
-  { id: "rig", label: "Rig & Animate" },
-  { id: "optimize", label: "Optimize" },
-  { id: "qa", label: "QA" },
-];
-
-// --- Ask AI (OpenRouter multi-model chat) ---
-export interface ChatModel { id: string; name: string; free: boolean; context: number; in_price?: string; out_price?: string; }
-export interface ChatConvo { id: string; title: string; model: string; updated: number; messages: number; }
-export interface ChatAttachment { name: string; orig: string; kind: string; url: string; }
-export interface ChatMessage { role: "user" | "assistant" | "system"; content: string; ts?: number; model?: string; attachments?: ChatAttachment[]; }
-export interface ChatConvoFull { id: string; title: string; model: string; created: number; updated: number; messages: ChatMessage[]; }
-
 // --- Workflows (the Workflow tool's multi-agent runs) ---
 export type WfState = "running" | "done" | "error" | "queued";
 export interface WorkflowPhase {
@@ -1079,86 +835,6 @@ export interface ScheduledJob {
   repeat_time?: string;
   last_run_at?: number | null;
   run_count?: number;
-}
-
-// --- The engine window ---
-// One project as the engine window sees it. `root` is where the game actually lives: it is often
-// a subfolder, because a repo commonly holds the game beside its tools (arena/, rot-haul/).
-export interface EngineProject {
-  path: string; root: string; sub: string; name: string;
-  /** What a live tab reports, else what is installed in node_modules. */
-  engine: string;
-  /** What is installed, whatever a tab says. */
-  module: string;
-  /** Only three.js and PlayCanvas can have an asset built in them. */
-  forgeable: boolean;
-  game: boolean; open: boolean; dev_script: string;
-  dev_url?: string;
-}
-
-export interface EngineStats {
-  engine?: string; flat?: boolean; framed?: string;
-  triangles?: number; meshes?: number; materials?: number; objects?: number;
-  material_names?: string[]; bbox_size?: number[]; bbox_center?: number[]; radius?: number;
-  image?: number[]; draw_calls?: number; log?: string[];
-}
-
-/** One past generation. `replayable` means the code was kept, so it can be re-run and orbited. */
-export interface EngineGen {
-  id: string; kind: "forge" | "review"; ts: number;
-  project: string; project_name: string; label: string; engine: string;
-  sheet: string; ok: boolean; views: string[]; replayable: boolean;
-  triangles?: number | null; materials?: number | null; meshes?: number | null;
-  flat?: boolean; framed?: string;
-  /** The shelves: what kind of thing it is, what it depicts, who decided that, and any tags. */
-  type?: "asset" | "scene" | "picture" | "sheet";
-  subject?: string;
-  subject_by?: "user" | "agent" | "auto";
-  tags?: string[];
-}
-
-/** One thing a project already has, found by scanning it: a builder in code, one entry of a
- *  spec table, a model file or an image. */
-export interface LibraryAsset {
-  id: string;
-  /** A texture is a picture a material samples; an image is one drawn as itself. Nothing in
-   *  a file says which, so the index reads the folder and the suffix conventions. */
-  type: "code" | "spec" | "model" | "texture" | "audio" | "image";
-  /** A table entry that names a .glb has nothing to build — it has something to show. The
-   *  index resolves the variable the entry references to the file on disk. */
-  model?: string;
-  name: string;
-  /** Project-relative, forward slashes. */
-  file: string;
-  /** Absolute, for opening and revealing. */
-  path: string;
-  line: number;
-  export: string;
-  table: string;
-  key: string;
-  index: number;
-  engine: string;
-  subject: string;
-  tags: string[];
-  size: number;
-  mtime: number;
-  /** Which GAME inside the workspace owns it — `rot-rush`. Only that game's server has the file. */
-  root?: string;
-  /** The file's own local imports, so opening it can read the game's real palette and tables. */
-  deps?: string[];
-}
-
-/** One game inside a workspace. A research workspace holds several, each on its own port. */
-export interface EngineGame {
-  /** Absolute path to the game's own folder. */
-  root: string;
-  /** Where it sits inside the workspace — `rot-rush`, or "" for the workspace itself. */
-  sub: string;
-  name: string;
-  engine: string;
-  dev_url: string;
-  dev_script: string;
-  servers: Array<{ url: string; port: number; proc: string; title: string }>;
 }
 
 /** What the BOOST button shows: whether the local economy is on, what it has saved, and what

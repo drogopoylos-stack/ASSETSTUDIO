@@ -90,14 +90,6 @@ def raw(path: str = Query(...), root: str = Query("")):
     return FileResponse(rp, media_type=mt, headers={"Cache-Control": "no-cache"})
 
 
-@router.get("/model")
-def model(path: str = Query(...)):
-    """A viewable GLB for meshes the 3D view can't read natively (.obj/.stl/.ply) — converted
-    on demand and cached, so an OBJ opens in the same viewer as a GLB instead of dead-ending."""
-    p = _guard(workspace.mesh_as_glb, path)
-    return FileResponse(p, media_type="model/gltf-binary")
-
-
 class WriteBody(BaseModel):
     path: str
     text: str = ""
@@ -279,38 +271,3 @@ async def upload_image(project_path: str = Form(...), file: UploadFile = File(..
     ext = Path(file.filename or "paste.png").suffix or ".png"
     return _guard(workspace.save_upload, project_path, data, ext)
 
-
-# ---------------------------------------------------------------------------
-# A new game, Studio-ready from the first minute (see game_scaffold.py)
-# ---------------------------------------------------------------------------
-class NewGameBody(BaseModel):
-    name: str
-    parent: str = ""               # "" = the new_game_parent setting, else beside `beside`
-    engine: str = ""               # "three" | "playcanvas" | "phaser" | "pixi"; "" = the new_game_engine setting
-    install: bool | None = None    # `npm install` in the background; None = new_game_install
-    open: bool = True              # add it as a workspace root
-    beside: str = ""               # the project the caller is in: "" parent puts the game next to it
-
-
-@router.post("/new-game")
-def new_game(body: NewGameBody):
-    """Make a game that the live link, the forge, the review and the scene tools can all use from
-    its first minute: `window.__game`, saved edits applied at start, review targets, builders with
-    their feet on y = 0 and a zero-dependency dev server. The install runs in the background."""
-    from .. import game_scaffold
-    return _guard(game_scaffold.create, body.name, parent=body.parent, engine=body.engine,
-                  install=body.install, open_=body.open, beside=body.beside)
-
-
-@router.get("/new-game/status")
-def new_game_status(path: str = Query(...)):
-    """Where a new game's engine install stands: {installing, done, ok, tail}."""
-    from .. import game_scaffold
-    return _guard(game_scaffold.install_status, path)
-
-
-@router.get("/new-game/defaults")
-def new_game_defaults(beside: str = Query("")):
-    """What the New game dialog starts from: folder, engine, install, and whether npm is here."""
-    from .. import game_scaffold
-    return _guard(game_scaffold.defaults, beside)

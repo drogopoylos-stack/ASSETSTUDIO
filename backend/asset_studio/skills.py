@@ -277,11 +277,6 @@ def _dsh_roots(project_id: str) -> list[tuple[str, Path]]:
     shared = _claude_home() / "skills"
     if shared.is_dir():
         out.append(("shared", shared))
-    try:                       # the per-project dshHome, plus the shared user root
-        from . import deepseek_session
-        out.append(("user-dsh", deepseek_session.runtime_home(engines.bare_folder(project_id)) / "skills"))
-    except Exception:
-        pass
     agents_home = os.environ.get("DSH_AGENTS_HOME") or str(Path.home() / ".agents")
     out.append(("user-agents", Path(agents_home) / "skills"))
     return out

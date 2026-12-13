@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Asset, Job, SystemStats, WSEvent } from "../types";
+import type { SystemStats, WSEvent } from "../types";
 import {
   applySkin, applyTheme, getStoredProjectCli, getStoredSkin, getStoredTheme,
   SkinId, storeProjectCli, ThemeId,
@@ -11,19 +11,7 @@ export type TabId =
   | "mission"
   | "workspace"
   | "workflows"
-  | "chat"
   | "plans"
-  | "image"
-  | "video"
-  | "studio2d"
-  | "studio3d"
-  | "texture"
-  | "rig"
-  | "pipeline"
-  | "catalog"
-  | "jobs"
-  | "compare"
-  | "servers"
   | "settings";
 
 export interface Toast {
@@ -56,17 +44,10 @@ export const STATUS_ITEMS: { id: string; label: string }[] = [
   { id: "link", label: "Connection" },
   { id: "cpu", label: "CPU" },
   { id: "ram", label: "RAM" },
-  { id: "gpuName", label: "GPU name" },
-  { id: "gpu", label: "GPU load" },
-  { id: "vram", label: "VRAM" },
-  { id: "temp", label: "GPU temperature" },
   { id: "disk", label: "Disk" },
   { id: "needs", label: "Who needs you" },
   { id: "cli", label: "Claude Code version" },
-  { id: "engine", label: "Studio engine" },
-  { id: "browser", label: "Headless browser" },
   { id: "subagents", label: "Subagents" },
-  { id: "jobs", label: "Running jobs" },
 ];
 export const STATUS_DEFAULT = STATUS_ITEMS.map((i) => i.id);
 
@@ -77,8 +58,7 @@ export const STATUS_DEFAULT = STATUS_ITEMS.map((i) => i.id);
 const KNOWN_KEY = "status-items-known";
 // The ids that existed before that record was kept. A save from before then is compared against
 // this, so an item missing from it was switched off on purpose and stays off.
-const STATUS_LEGACY = ["link", "cpu", "ram", "gpuName", "gpu", "vram", "temp", "disk",
-  "browser", "subagents", "jobs"];
+const STATUS_LEGACY = ["link", "cpu", "ram", "disk", "subagents"];
 
 interface AppState {
   tab: TabId;
@@ -123,7 +103,7 @@ interface AppState {
   wsFont: number; // px size for the Workspace Claude feed text only
   setWsFont: (n: number) => void;
 
-  showStatusBar: boolean; // bottom CPU/GPU/RAM bar visibility
+  showStatusBar: boolean; // bottom CPU/RAM bar visibility
   setShowStatusBar: (b: boolean) => void;
 
   // What the bottom bar shows, in the order it shows it, and how big. The array is both the
@@ -141,9 +121,6 @@ interface AppState {
   setWsConnected: (b: boolean) => void;
 
   stats: SystemStats | null;
-  jobs: Record<string, Job>;        // live/known jobs by id
-  recentAssets: Asset[];            // newest asset_created first
-  agentRuns: Record<string, any>;
   // live Claude-session state pushed over WS per project (SessionFeed renders from this
   // the instant it arrives; `at` lets consumers detect a stale/broken push and fall back)
   ccLive: Record<string, { state: any; at: number }>;
@@ -181,7 +158,6 @@ interface AppState {
   clearDiffNotes: (projectId: string) => void;
 
   handleEvent: (ev: WSEvent) => void;
-  upsertJob: (job: Job) => void;
 
   // per-project in-flight chat messages (persist across workspace/tab switches)
   inflight: Record<string, { full: string; images: string[] }[]>;
@@ -200,8 +176,7 @@ let toastSeq = 1;
 let noteSeq = 1;
 
 const TAB_SLUGS: TabId[] = [
-  "dashboard", "mission", "workspace", "workflows", "chat", "plans", "image", "video", "studio2d", "studio3d", "texture", "rig",
-  "pipeline", "catalog", "jobs", "compare", "servers", "settings",
+  "dashboard", "mission", "workspace", "workflows", "plans", "settings",
 ];
 // Last known plugin state, so a reload paints the right tabs immediately instead of
 // showing a disabled tab until the fetch lands.
@@ -356,9 +331,6 @@ export const useStore = create<AppState>((set, get) => ({
   setWsConnected: (b) => set({ wsConnected: b }),
 
   stats: null,
-  jobs: {},
-  recentAssets: [],
-  agentRuns: {},
   ccLive: {},
 
   toasts: [],
@@ -384,8 +356,6 @@ export const useStore = create<AppState>((set, get) => ({
   clearDiffNotes: (projectId) =>
     set((s) => ({ diffNotes: s.diffNotes.filter((n) => n.projectId !== projectId) })),
 
-  upsertJob: (job) => set((s) => ({ jobs: { ...s.jobs, [job.id]: job } })),
-
   inflight: {},
   pushInflight: (pid, m) => set((s) => ({ inflight: { ...s.inflight, [pid]: [...(s.inflight[pid] || []), m] } })),
   dropInflight: (pid, m) => set((s) => ({ inflight: { ...s.inflight, [pid]: (s.inflight[pid] || []).filter((x) => x !== m) } })),
@@ -397,47 +367,6 @@ export const useStore = create<AppState>((set, get) => ({
       case "stats":
         if (ev.data) set({ stats: ev.data as SystemStats });
         break;
-      case "job_update": {
-        if (!ev.job_id) break;
-        const prev = s.jobs[ev.job_id];
-        const merged: Job = {
-          ...(ev.job || prev || ({} as Job)),
-          ...(prev || {}),
-          ...(ev.job || {}),
-          id: ev.job_id,
-          status: (ev.status as any) ?? ev.job?.status ?? prev?.status ?? "running",
-          progress: ev.progress ?? ev.job?.progress ?? prev?.progress ?? 0,
-          step: ev.step ?? ev.job?.step ?? prev?.step ?? "",
-          eta_seconds: ev.eta_seconds ?? ev.job?.eta_seconds ?? prev?.eta_seconds ?? null,
-        };
-        set({ jobs: { ...s.jobs, [ev.job_id]: merged } });
-        break;
-      }
-      case "job_log": {
-        if (!ev.job_id) break;
-        const prev = s.jobs[ev.job_id];
-        if (prev)
-          set({
-            jobs: {
-              ...s.jobs,
-              [ev.job_id]: { ...prev, logs: [...(prev.logs || []), ev.message || ""] },
-            },
-          });
-        break;
-      }
-      case "asset_created": {
-        if (ev.asset) {
-          set({ recentAssets: [ev.asset, ...s.recentAssets].slice(0, 60) });
-          get().toast(`New ${ev.asset.type}: ${ev.asset.name}`, "ok");
-        }
-        break;
-      }
-      case "agent_update": {
-        const d = ev.data || {};
-        if (d.run_id)
-          set({ agentRuns: { ...s.agentRuns, [d.run_id]: { ...s.agentRuns[d.run_id], ...d } } });
-        break;
-      }
       case "cc_live": {
         const d = ev.data || {};
         if (d.project_id)
@@ -456,8 +385,3 @@ export const useStore = create<AppState>((set, get) => ({
 export const useCliLook = (projectId?: string): boolean =>
   useStore((s) => s.skin === "cli" || (!!projectId && !!s.projectCli[projectId]));
 
-// selector helpers
-export const activeJobs = (jobs: Record<string, Job>) =>
-  Object.values(jobs)
-    .filter((j) => j.status === "queued" || j.status === "running")
-    .sort((a, b) => b.created_at - a.created_at);

@@ -1,9 +1,9 @@
-# Asset Studio - one setup that fixes everything (idempotent + self-healing).
+# Asset Studio Light - one setup that fixes everything (idempotent + self-healing).
 # Stops THIS copy if it is running, (re)builds a working Python venv, installs + VERIFIES the backend,
-# installs the UI (or uses a prebuilt one), graphify, the Scrapling web tools and a browser for the
-# Studio Engine, verifying each step with a clear message on failure. Safe to re-run anytime.
+# installs the UI (or uses a prebuilt one), graphify, the Scrapling web tools, Claude Code and the
+# Codex CLI, verifying each step with a clear message on failure. Safe to re-run anytime.
 #
-#   -Yes           no questions: skip the optional-AI-pack prompt and the final pause
+#   -Yes           no questions: skip the final pause
 #   -PythonExe     use this interpreter (the installer .exe passes its bundled one)
 #   -Wheelhouse    install Python packages from this folder of wheels first, with no internet
 #   -SkipUiBuild   the UI is already built and node_modules shipped: no npm, no Node needed
@@ -48,7 +48,7 @@ try {
 
 try {
     Write-Host ""
-    Write-Host "===== Asset Studio - setup / repair =====" -ForegroundColor Cyan
+    Write-Host "===== Asset Studio Light - setup / repair =====" -ForegroundColor Cyan
     Write-Host ("    folder: " + $root)
 
     # 0) stop THIS copy if it is running, so nothing is file-locked and its port is free.
@@ -56,7 +56,7 @@ try {
     #    have agents running, and stopping every asset_studio.main on the machine stopped those too.
     #    The venv's python.exe is a redirector that starts the real interpreter as its child, so
     #    the child is found through its parent.
-    Step "Stopping this copy of Asset Studio if it is running..."
+    Step "Stopping this copy of Asset Studio Light if it is running..."
     $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
     $mine = @($all | Where-Object {
         $_.CommandLine -and $_.CommandLine.Contains("asset_studio.main") -and $_.ExecutablePath -and
@@ -150,7 +150,7 @@ try {
     Good ("Python " + $pyVer + " (" + $pyExe + ")")
 
     # Node.js: needed to BUILD the UI. An installed copy ships the UI built, so there Node is only
-    # for running web games, gltf-transform (compressed models) and the optional Codex CLI.
+    # for the Codex CLI and for the web projects the agents work on.
     Step "Checking Node.js..."
     $needNode = -not $SkipUiBuild
     if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
@@ -158,7 +158,14 @@ try {
     }
     if (Get-Command npm -ErrorAction SilentlyContinue) { Good ("Node " + (node --version)) }
     elseif ($needNode) { Fail "Node.js not found and winget could not install it. Install the LTS from https://nodejs.org/, then run this again." }
-    else { Warn "Node.js is not installed. The Studio runs without it; install the LTS from https://nodejs.org/ to run web games and open compressed models." }
+    else { Warn "Node.js is not installed. The Studio runs without it; install the LTS from https://nodejs.org/ to get the Codex CLI and to run web projects." }
+
+    # Git: the Git tab and worktrees run it, and Claude Code uses its bash on Windows.
+    Step "Checking Git..."
+    Refresh-Path
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Try-Winget "Git.Git" "Git" | Out-Null }
+    if (Get-Command git -ErrorAction SilentlyContinue) { Good ("" + (git --version)) }
+    else { Warn "Git did not install. Get it from https://git-scm.com/download/win, then run this again." }
 
     # Claude Code itself, so a new PC can send its first message. Logging in stays a one-time step.
     # The official installer first (no Node needed, and it is the copy that updates itself), npm second.
@@ -200,7 +207,7 @@ try {
         if (Test-Path $venvDir) {
             Step "The Python environment is missing pieces - rebuilding it..."
             try { Remove-Item $venvDir -Recurse -Force }
-            catch { Fail "Could not replace the old environment - is Asset Studio still open? Close it (tray icon -> Quit) and run this again." }
+            catch { Fail "Could not replace the old environment - is Asset Studio Light still open? Close it (tray icon -> Quit) and run this again." }
         }
         else { Step "Creating the Python environment..." }
         & $pyExe @pyArgs -m venv $venvDir
@@ -229,7 +236,7 @@ try {
     $ErrorActionPreference = $eap
     if (-not $pipOk) {
         Fail ("Installing backend dependencies failed (see the pip messages above). " +
-              "If it mentions a COMPILER or 'building from source' (e.g. for numpy/scipy), your Python " +
+              "If it mentions a COMPILER or 'building from source' , your Python " +
               "(" + $pyVer + ") is too new for a prebuilt download - install Python 3.12 from " +
               "https://www.python.org/downloads/ (tick 'Add python.exe to PATH'), delete backend\.venv, " +
               "and run this again. Otherwise check your internet connection and re-run.")
@@ -255,15 +262,9 @@ def paths(routes):
             out += paths(getattr(sub, "routes", []) or [])
     return out
 have = set(paths(m.app.routes))
-need = ["/api/health", "/api/settings", "/api/plugins", "/api/chat-providers", "/api/plans",
-        "/api/bridge/{pid}/v1/messages", "/api/mission/agents", "/api/workspace/raw",
-        "/api/jobs", "/api/providers",
-        # The Studio engine, the forge and what every agent is told about. A router that fails to
-        # register leaves a whole window dead at runtime with no error anywhere, so name them here
-        # and let setup refuse rather than let the user find out by opening the tab.
-        "/api/engine/projects", "/api/engine/module", "/api/engine/loader",
-        "/api/live/forge", "/api/live/look", "/api/live/bench",
-        "/api/graphify/query", "/api/web/fetch", "/api/web/search", "/api/review/render"]
+need = ["/api/health", "/api/settings", "/api/plugins", "/api/plans", "/api/workflows", "/api/skills",
+        "/api/mission/agents", "/api/workspace/raw", "/api/codex/status", "/api/codex/models",
+        "/api/graphify/query", "/api/web/fetch", "/api/web/search"]
 missing = [n for n in need if n not in have]
 print("MISSING_ROUTES " + ", ".join(missing) if missing else "IMPORT_OK %d routes" % len(have))
 '@
@@ -395,52 +396,7 @@ else:
         Write-Host "  (Not fatal: the Studio finishes this itself the next time it starts with internet.)" -ForegroundColor Yellow
     }
 
-    # 6d) a browser for the Studio Engine (the forge, the reviews, the live game link). Chrome or
-    #     Edge when the PC has one - every Windows PC has Edge - else a headless Chrome is fetched.
-    Step "Checking the browser the Studio Engine renders with..."
-    $bOut = Run-Backend @'
-import sys; sys.path.insert(0, sys.argv[1])
-from asset_studio import workspace, browser_install
-exe = workspace._find_chrome()
-if not exe:
-    st = browser_install.ensure_installed(block=True, timeout=1800)
-    exe = st.get("exe") or ""
-    if not exe:
-        print("FAILED: " + str(st.get("error") or "no browser"))
-        raise SystemExit(0)
-print("READY " + exe)
-'@
-    if ($bOut -match '^READY (.+)$') { Good ("Studio Engine browser: " + $Matches[1]) }
-    else {
-        Warn ("browser: " + $bOut)
-        Write-Host "  (Not fatal: the Studio downloads one itself the first time the forge is used.)" -ForegroundColor Yellow
-    }
-
-    # 6e) gltf-transform - a game's models are usually compressed (Draco, meshopt), and the Studio
-    #     Engine opens them by decoding them with this; agents shrink GLBs with it too. A Node CLI.
-    if (Get-Command npm -ErrorAction SilentlyContinue) {
-        Step "Checking gltf-transform (opens compressed game models in the Studio Engine)..."
-        if (-not (Get-Command gltf-transform -ErrorAction SilentlyContinue)) {
-            $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-            try { & npm install -g "@gltf-transform/cli" --no-fund --no-audit 2>&1 | Out-Null } catch {}
-            $ErrorActionPreference = $eap
-            Refresh-Path
-        }
-        # npm's global folder is on PATH when Node's own installer made it; when Node came some
-        # other way it may not be, and then neither the Studio nor an agent finds the command.
-        if (-not (Get-Command gltf-transform -ErrorAction SilentlyContinue)) {
-            $npmPrefix = ""
-            try { $npmPrefix = ("" + (& npm config get prefix 2>$null | Select-Object -First 1)).Trim() } catch {}
-            if ($npmPrefix -and (Test-Path (Join-Path $npmPrefix "gltf-transform.cmd"))) {
-                if (Add-UserPath $npmPrefix) { Good ("Put " + $npmPrefix + " (npm's global commands) on your PATH.") }
-            }
-        }
-        if (Get-Command gltf-transform -ErrorAction SilentlyContinue) { Good "gltf-transform ready - compressed models open in the Studio Engine." }
-        else { Warn "gltf-transform did not install - compressed models will not open. Later: npm install -g @gltf-transform/cli" }
-    }
-    else { Warn "gltf-transform needs Node.js: until Node is installed, compressed (Draco) models do not open in the Studio Engine." }
-
-    # 7) OpenAI Codex CLI - the Studio's second chat agent (and the co-run reviewer). Needs npm.
+    # 7) OpenAI Codex CLI - the second chat agent, and the one Claude calls. Needs npm.
     #    Signing in stays manual (it opens a browser). Non-fatal either way.
     if (-not $NoCodex -and (Get-Command npm -ErrorAction SilentlyContinue)) {
         Step "Checking the Codex agent CLI..."
@@ -455,33 +411,9 @@ print("READY " + exe)
         else { Warn "Codex CLI unavailable (optional) - install later: npm install -g @openai/codex" }
     }
 
-    # 7b) the feature map. FEATURES.md says what must work and how to check it, and it is built
-    #     from the code. In a clone, a pre-commit hook builds it again in each commit, so main
-    #     always carries a map of the code beside it. An installed copy has no .git and needs none.
-    if (Test-Path (Join-Path $root ".git")) {
-        Step "Installing the feature-map hook (keeps FEATURES.md in step with the code)..."
-        $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-        $hOut = (& $venvPy (Join-Path $root "scripts\features\build.py") --install-hook 2>&1 | Out-String).Trim()
-        $hCode = $LASTEXITCODE
-        $ErrorActionPreference = $eap
-        if ($hCode -eq 0) { Good "Feature-map hook ready." } else { Warn ("feature-map hook: " + $hOut) }
-    }
-
-    # 8) optional local AI pack
-    if (-not $Yes) {
-        Write-Host ""
-        $ai = Read-Host "Also install the optional local AI pack (background removal + GPU image/3D)? [y/N]"
-        if ($ai -match '^(y|yes)$') {
-            $aipack = Join-Path $root "Install AI Pack.ps1"
-            if (Test-Path $aipack) { & $aipack -NoPause } else { Warn "Install AI Pack.ps1 not found - skipping." }
-        }
-    }
-
     Write-Host ""
-    Good "Setup complete - Asset Studio is ready."
-    Write-Host "    Launch it with 'Asset Studio.vbs' (or the desktop shortcut)." -ForegroundColor Green
-    Write-Host "    To check every feature, ask an agent to check the Studio against FEATURES.md," -ForegroundColor Green
-    Write-Host "    or run: python scripts\features\verify.py" -ForegroundColor Green
+    Good "Setup complete - Asset Studio Light is ready."
+    Write-Host "    Launch it with 'Asset Studio Light.vbs' (or the desktop shortcut)." -ForegroundColor Green
     if (-not (Get-Command claude -ErrorAction SilentlyContinue) -and -not $NoClaude) {
         Warn "Claude Code is not installed yet - the app offers to install it, or run: irm https://claude.ai/install.ps1 | iex"
     }

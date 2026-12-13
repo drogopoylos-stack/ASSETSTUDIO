@@ -51,7 +51,7 @@ const timeAgo = (ms: number) => {
 const modelShort = (m: string) =>
   (m || "")
     .replace(/\[1m\]/, "").replace(/-\d{8}$/, "")
-    .replace(/^(anthropic|openai|google|meta-llama|deepseek|qwen)\//, "")
+    .replace(/^(anthropic|openai)\//, "")
     .replace(/^claude-/, "").replace(/-/g, " ").trim();
 
 // ───────── stalled-agent detection ─────────

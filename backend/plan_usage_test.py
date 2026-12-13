@@ -32,8 +32,6 @@ class PlanUsageTests(unittest.TestCase):
     def test_oauth_plan_does_not_exempt_other_provider(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(usage, "on_subscription", return_value=True):
             self.assertFalse(cc._claude_billed("d--project"))
-            self.assertTrue(cc._claude_billed(mission.KIMI_PREFIX + "d--project"))
-            self.assertTrue(cc._claude_billed(mission.QWEN_PREFIX + "d--project"))
             for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
                         "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"):
                 with self.subTest(key=key), patch.dict(os.environ, {key: "configured"}):
@@ -68,13 +66,11 @@ class PlanUsageTests(unittest.TestCase):
         with patch.object(cc.settings, "get", side_effect=setting), \
              patch.object(cc, "_claim_pending_btw", return_value=""), \
              patch.object(cc, "_resolve_node_shim", return_value=None), \
-             patch.object(cc, "_mcp_on", return_value=False), \
              patch.object(cc, "_start_keeper", return_value=(None, None, None)), \
              patch.object(cc, "_register"), patch.object(cc, "_start_reaper"), \
              patch.object(cc.threading, "Thread"), \
-             patch.object(cc.subprocess, "Popen", return_value=proc) as spawn, \
-             patch.object(cc, "_alt_env", return_value={"ANTHROPIC_MODEL": "kimi-k3"}):
-            for pid, limited in (("d--project", True), (mission.KIMI_PREFIX + "d--project", False)):
+             patch.object(cc.subprocess, "Popen", return_value=proc) as spawn:
+            for pid, limited in (("d--project", True),):
                 with patch.dict(os.environ, {}, clear=True):
                     live = cc._spawn_live(pid, ["claude"], _data.name, ("claude", _data.name, "default"))
                 self.addCleanup(live.logf.close)
@@ -88,7 +84,7 @@ class PlanUsageTests(unittest.TestCase):
                 return 400_000
             return False if key == "cc_phases" else (True if key == "cc_1m" else default)
         proc = SimpleNamespace(pid=123, poll=lambda: None)
-        with patch.object(cc.settings, "get", side_effect=setting),              patch.object(cc, "_claim_pending_btw", return_value=""),              patch.object(cc, "_resolve_node_shim", return_value=None),              patch.object(cc, "_mcp_on", return_value=False),              patch.object(cc, "_start_keeper", return_value=(None, None, None)),              patch.object(cc, "_register"), patch.object(cc, "_start_reaper"),              patch.object(cc.threading, "Thread"),              patch.object(cc.subprocess, "Popen", return_value=proc) as spawn:
+        with patch.object(cc.settings, "get", side_effect=setting),              patch.object(cc, "_claim_pending_btw", return_value=""),              patch.object(cc, "_resolve_node_shim", return_value=None),              patch.object(cc, "_start_keeper", return_value=(None, None, None)),              patch.object(cc, "_register"), patch.object(cc, "_start_reaper"),              patch.object(cc.threading, "Thread"),              patch.object(cc.subprocess, "Popen", return_value=proc) as spawn:
             for full, cap in ((False, "400000"), (True, None)):
                 with self.subTest(full=full), patch.dict(os.environ, {}, clear=True):
                     live = cc._spawn_live("d--project", ["claude"], _data.name,
@@ -125,7 +121,7 @@ class PlanUsageTests(unittest.TestCase):
         # AND THE LENGTH IS PART OF THE CONTRACT. An inherited session's stored signature is
         # compared positionally, so a tuple of a different size would differ from every adopted
         # session's record and respawn it for a change the user never made.
-        self.assertEqual(len(cc._note_sig(True)), 13)
+        self.assertEqual(len(cc._note_sig(True)), 8)
 
     def test_window_is_per_conversation_not_global(self):
         """D6: a conversation keeps the window it started with; the global is only a default."""

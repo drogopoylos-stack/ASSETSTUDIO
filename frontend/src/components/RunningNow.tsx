@@ -7,13 +7,13 @@ import { cls, pollWhileVisible } from "./ui";
 
 // WHAT RUNS ON THIS PC FOR THE STUDIO AND ITS AGENTS, and a Stop for each (local_servers.py).
 //
-// Two kinds. A LOCAL SERVER listens on a port: ComfyUI, a Vite server a session started, another
+// Two kinds. A LOCAL SERVER listens on a port: a Vite server a session started, another
 // backend. An MCP HELPER is a tool server a session starts for itself — and every Claude session
 // starts one copy of each server in ~/.claude.json, every Codex thread its own, so a day of work
 // leaves dozens behind. The switches under each helper decide whether NEW sessions start it; a
 // session that is open keeps what it started with until it is stopped here.
 //
-// Shown twice with the same code: in the popover on the RAM reading (compact) and on the Servers page.
+// Shown in the popover on the RAM reading in the status bar (compact).
 
 export const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 const SOURCE_LABEL: Record<string, string> = { claude: "Claude", codex: "Codex", studio: "Studio" };
@@ -223,8 +223,7 @@ export default function RunningNow({ compact = false }: { compact?: boolean }) {
       <p className="text-[11px] text-muted leading-snug">
         The green tags show which new sessions start a helper: Claude, Codex or Studio chats. Click a
         tag to switch it off or on. A stopped helper's tools stop working in the session that started it,
-        and a new session starts the helper again if its tag is green. A server stopped here, such as
-        ComfyUI, starts again when a job needs it. The lock marks the Studio itself.
+        and a new session starts the helper again if its tag is green. The lock marks the Studio itself.
       </p>
     </div>
   );

@@ -590,20 +590,5 @@ try:
 finally:
     _sh.rmtree(TMPL, ignore_errors=True)
 
-# ---------------------------------------------------------------------------------------
-# A LOCAL `import` MAKES THE NAME LOCAL TO THE WHOLE FUNCTION.
-#
-# review.py imports shutil at the top. `_ensure_browser` also imported it inside ONE of its
-# branches, which made `shutil` local to all of it — so the OTHER branch, the one that closes a
-# browser being replaced, raised "local variable 'shutil' referenced before assignment" and the
-# live game link answered that instead of opening a page. Asked as a fact about the compiled
-# function, so it cannot come back by being written a slightly different way.
-print("\nEvery name review.py uses at module level is still a module-level name")
-from asset_studio import review as _rv                                    # noqa: E402
-for _fn in (_rv._ensure_browser, _rv.shutdown):
-    _locals = set(_fn.__code__.co_varnames)
-    check("%s() does not shadow shutil" % _fn.__name__, "shutil" not in _locals,
-          sorted(_locals)[:8])
-
 print("\n  %d passed, %d failed" % (ok, fail))
 sys.exit(1 if fail else 0)

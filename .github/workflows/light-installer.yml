@@ -1,0 +1,76 @@
+# Build AssetStudioLight-Setup-<version>.exe, install it on a clean Windows machine, and publish it
+# as a GitHub Release only when the installed copy answers.
+name: Asset Studio Light installer
+
+on:
+  push:
+    branches: [assetstudiolight]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: light-installer
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Version
+        shell: pwsh
+        run: |
+          "VERSION=$(Get-Date -Format 'yyyy.M.d').${{ github.run_number }}" >> $env:GITHUB_ENV
+
+      - name: Build the UI
+        working-directory: frontend
+        run: |
+          npm ci --no-fund --no-audit
+          npm run build
+
+      - name: Install Inno Setup when the image has none
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Build the installer
+        run: python installer/build_installer.py --version ${{ env.VERSION }}
+
+      - name: Install it and ask the backend for its health
+        shell: pwsh
+        run: |
+          $exe = "data\installer-build\Output\AssetStudioLight-Setup-$env:VERSION.exe"
+          $dir = "C:\asl"
+          $p = Start-Process $exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$dir",'/TASKS="codex"' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          Get-Content "$dir\data\logs\setup-*.log"
+          if (-not (Select-String -Path "$dir\data\logs\setup-*.log" -Pattern "Setup complete" -Quiet)) { throw "setup did not finish" }
+          $back = Start-Process "$dir\backend\.venv\Scripts\python.exe" -ArgumentList '-m','asset_studio.main' -WorkingDirectory "$dir\backend" -WindowStyle Hidden -PassThru
+          $health = $null
+          foreach ($i in 1..60) {
+            try { $health = Invoke-RestMethod http://127.0.0.1:8778/api/health -TimeoutSec 2; break } catch { Start-Sleep 1 }
+          }
+          if (-not $health.ok -or $health.edition -ne "light") { throw "the installed backend did not answer" }
+          $page = Invoke-WebRequest http://127.0.0.1:8778/ -UseBasicParsing -TimeoutSec 10
+          if ($page.Content -notmatch "<div id=") { throw "the installed backend does not serve the UI" }
+          & "$dir\stop-studio.ps1"
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $out = "data\installer-build\Output"
+          gh release create "light-v$env:VERSION" "$out\AssetStudioLight-Setup-$env:VERSION.exe" "$out\AssetStudioLight-Setup-$env:VERSION.exe.sha256" --target $env:GITHUB_SHA --title "Asset Studio Light $env:VERSION" --notes-file installer/RELEASE_NOTES.md

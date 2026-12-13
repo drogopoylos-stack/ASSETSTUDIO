@@ -61,9 +61,6 @@ await api.missionAgents();
 ok("the agent list is shared too", count("/api/mission/agents") === 1,
    String(count("/api/mission/agents")));
 
-await api.engineState();
-await api.engineState();
-ok("and the engine pill", count("/api/engine/state") === 1, String(count("/api/engine/state")));
 
 // ---------------------------------------------------------------- what is NOT
 
@@ -81,8 +78,8 @@ ok("an endpoint that is not on the list is never shared", calls.length - before 
    String(calls.length - before));
 
 const beforePost = calls.length;
-await api.reloadProviders().catch(() => {});
-await api.reloadProviders().catch(() => {});
+await api.claudeRecheck().catch(() => {});
+await api.claudeRecheck().catch(() => {});
 ok("a POST is an action, and two of them are two", calls.length - beforePost === 2,
    String(calls.length - beforePost));
 
@@ -101,11 +98,11 @@ ok("the next ask after a failure goes out again",
 // ---------------------------------------------------------------- the window closes
 
 console.log("\nThe window is a poll window, not a cache");
-const n0 = count("/api/engine/state");
+const n0 = count("/api/mission/agents");
 await new Promise((r) => setTimeout(r, 1000));
-await api.engineState();
-ok("after the window it asks again", count("/api/engine/state") === n0 + 1,
-   n0 + " then " + count("/api/engine/state"));
+await api.missionAgents();
+ok("after the window it asks again", count("/api/mission/agents") === n0 + 1,
+   n0 + " then " + count("/api/mission/agents"));
 
 // ----------------------------------------------------------------
 

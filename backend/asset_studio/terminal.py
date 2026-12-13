@@ -1,7 +1,7 @@
 """Real terminals, so another agent's CLI keeps its own face.
 
 Claude Code streams into our chat because we parse its ``stream-json``. Every other coding CLI
-draws its own full-screen interface instead: Codex, OpenCode, Gemini and the rest paint boxes,
+draws its own full-screen interface instead: Claude Code and Codex paint boxes,
 spinners and colour with escape codes. Re-rendering that inside our message list would mean
 reimplementing each one, and then breaking on their next release. So they do not get our look.
 They get a real pseudo-terminal and draw themselves, exactly as they do in a console.
@@ -333,18 +333,6 @@ AGENT_CLIS: list[dict] = [
     {"id": "codex", "name": "Codex", "color": "#10a37f", "bin": "codex",
      "install": _NPM + "@openai/codex",
      "note": "OpenAI's coding agent. Sign in inside the terminal on first run."},
-    {"id": "gemini", "name": "Gemini CLI", "color": "#4285f4", "bin": "gemini",
-     "install": _NPM + "@google/gemini-cli",
-     "note": "Google's coding agent. Free tier with a Google account."},
-    {"id": "antigravity", "name": "Antigravity", "color": "#3b82f6", "bin": "agy",
-     "install": "powershell -NoProfile -Command \"irm https://antigravity.google/cli/install.ps1 | iex\"",
-     "note": "Google's agent CLI (replaces Gemini CLI for Google accounts). Sign in on first run."},
-    {"id": "opencode", "name": "OpenCode", "color": "#f59e0b", "bin": "opencode",
-     "install": _NPM + "opencode-ai",
-     "note": "Open-source agent; brings its own model picker (Anthropic, OpenAI, local)."},
-    {"id": "cursor", "name": "Cursor Agent", "color": "#9ca3af", "bin": "cursor-agent",
-     "install": "curl https://cursor.com/install -fsS | bash",
-     "note": "Cursor's CLI agent. The installer needs bash — Git Bash works."},
     {"id": "shell", "name": "Terminal", "color": "#7c8aa5", "bin": "",
      "install": "", "note": "A plain shell in the project folder."},
 ]
@@ -372,9 +360,6 @@ def _resolve(binary: str) -> Optional[str]:
     """
     if not binary:
         return None
-    if binary == "agy":
-        from .antigravity_session import find_agy
-        return find_agy()
     if os.name == "nt":
         for ext in (".cmd", ".exe", ".bat", ".com", ".ps1"):
             p = shutil.which(binary + ext)
@@ -422,14 +407,7 @@ def launch(agent_id: str, cwd: str = "", cols: int = 100, rows: int = 30,
         eff = agents._codex_effort(effort)
         if eff:
             cmd += ["-c", f'model_reasoning_effort="{eff}"']
-    env = None
-    if a["id"] == "gemini":
-        # the Studio's Gemini key (Settings > Keys), so Gemini and its nanobanana extension
-        # start signed in; None keeps plain inheritance when no key is stored
-        from .cc_session import _gemini_env
-        extra = _gemini_env()
-        env = {**os.environ, **extra} if extra else None
-    return create(cmd, cwd, cols, rows, label=a["name"], env=env)
+    return create(cmd, cwd, cols, rows, label=a["name"])
 
 
 def _runnable(path: str) -> list:

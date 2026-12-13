@@ -28,7 +28,6 @@ _data = Path(tempfile.mkdtemp(prefix="remote-data-"))
 os.environ["ASSET_STUDIO_DATA"] = str(_data)
 
 from asset_studio import cc_session                  # noqa: E402
-from asset_studio import delegates as dg             # noqa: E402
 from asset_studio import remote as rm                # noqa: E402
 from asset_studio import workspace as ws             # noqa: E402
 from asset_studio.config import settings             # noqa: E402
@@ -163,32 +162,6 @@ check("3a a file the agent named is attached", [n for n, _ in files] == ["hero.p
 check("3b one too large for the channel is named instead", skipped == ["huge.png"], skipped)
 
 
-class FakeJob:
-    """A delegated image job, as much of it as a card reads."""
-
-    def __init__(self):
-        self.id = "j9"
-        self.stage = "image2d"
-        self.provider_id = "openai-image"
-        self.label = "leopard"
-        self.params = {"prompt": "a snow leopard", "model": "gpt-image-1"}
-        self.created_at = time.time() - 30
-        self.started_at = time.time() - 28
-        self.finished_at = time.time()
-        self.status = type("S", (), {"value": "succeeded"})()
-        self.outputs = [type("A", (), {"path": str(png)})()]
-        self.error = ""
-        self.cost = 0.04
-        self.logs = []
-        self.step = ""
-        self.progress = 1.0
-
-
-dg._job = lambda jid: FakeJob()
-dg.note_job(BARE, FakeJob())
-files, _ = rm._images(BARE, "done", time.time() - 60)
-check("3c a picture a job made for this turn is attached too",
-      [n for n, _ in files] == ["hero.png"], files)
 settings.update({"remote_images": False})
 check("3d and nothing is attached when images are switched off",
       rm._images(BARE, str(png), time.time() - 60) == ([], []))
@@ -288,35 +261,37 @@ rm.forget()
 SENT.clear()
 SEND.clear()
 BUSY.clear()
-GREEK = ("στο workspace %s βαλε εναν deepseek agent "
+rm._busy.clear()                           # section 5 left turns owed on these same conversations
+rm._start.clear()
+rm._owed.clear()
+GREEK = ("στο workspace %s βαλε εναν codex agent "
          "να μου πει τι καιρο "
          "θα εχει το βραδυ" % PROJ.name)
 tgt, why = rm._route({"content": GREEK})
 check("7a a sentence that names the project and the engine is a whole instruction",
-      why == "named" and tgt and tgt["agent"] == "deepseek-harness" and tgt["bare"] == BARE,
+      why == "named" and tgt and tgt["agent"] == "codex" and tgt["bare"] == BARE,
       (why, tgt))
 check("7b even with nothing sent yet, so the first word of the day can be work",
       rm._load().get("routes") == [], rm._load().get("routes"))
 rm._deliver({"id": "p1", "content": GREEK})
 check("7c the turn is started on that engine, in that folder",
       len(SEND) == 1 and SEND[0]["project_id"] == BARE
-      and SEND[0]["agent"] == "deepseek-harness" and SEND[0]["steer"] is False, SEND)
+      and SEND[0]["agent"] == "codex" and SEND[0]["steer"] is False, SEND)
 check("7d and the phone is told where it went", any("→" in m["text"] for m in SENT), SENT)
-DS = "deepseek-harness--" + BARE               # DeepSeek files its own conversation
-check("7e the answer is OWED, whatever the turn's length", DS in rm._owed, dict(rm._owed))
+check("7e the answer is OWED, whatever the turn's length", CX in rm._owed, dict(rm._owed))
 
 SENT.clear()
-BUSY[DS] = True
+BUSY[CX] = True
 rm.tick()
-rm._start[DS] = time.time() - 4            # four seconds: under the floor for a turn started here
-BUSY[DS] = False
+rm._start[CX] = time.time() - 4            # four seconds: under the floor for a turn started here
+BUSY[CX] = False
 rm.tick()
 check("7f a short turn the PHONE started is still reported", len(SENT) == 1, SENT)
-check("7g and the debt is cleared", DS not in rm._owed, dict(rm._owed))
+check("7g and the debt is cleared", CX not in rm._owed, dict(rm._owed))
 
 SENT.clear()
 BUSY.clear()
-rm._owed[DS] = time.time() - 9             # it began and ended between two looks
+rm._owed[CX] = time.time() - 9             # it began and ended between two looks
 rm.tick()
 check("7h a turn too fast to be seen working is reported too", len(SENT) == 1, SENT)
 check("7i and only once", (rm.tick() or len(SENT)) == 1, SENT)

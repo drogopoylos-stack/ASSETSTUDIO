@@ -91,7 +91,7 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
   /** Show one subagent in a pane of its own. Absent, the card still opens in place. */
   onOpenAgent?: (agentId: string) => void;
   /** The key a diff comment is filed under, and the composer it is sent to. Deliberately NOT
-   *  `id`: the feed id can carry an agent prefix ("kimi--…") while the composer beside it is
+   *  `id`: the feed id can carry an agent prefix ("codex--…") while the composer beside it is
    *  keyed on the plain project id, and a comment filed under the wrong one goes nowhere.
    *  Left out, the diff shows no comment buttons at all. */
   notesProjectId?: string;
@@ -375,7 +375,7 @@ export function SessionFeed({ id, rootPath = "", active, fast, onAnswer, classNa
         setWorking(!!r.working);
         setAgents(r.agents_active || 0);
         setAgent(r.agent || "");
-        // non-claude agents (Codex/Gemini/…) stream raw stdout — show it inline,
+        // non-claude agents (Codex) stream raw stdout — show it inline,
         // correctly attributed to whichever agent actually last ran in this project.
         setAgentOut((r.agent_log || "").trim());
         setCompanions(r.companions || {});

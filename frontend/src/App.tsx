@@ -18,19 +18,7 @@ const PAGES: Record<string, React.LazyExoticComponent<React.FC>> = {
   mission: lazy(() => import("./pages/MissionControl")),
   workspace: lazy(() => import("./pages/Workspace")),
   workflows: lazy(() => import("./pages/Workflows")),
-  chat: lazy(() => import("./pages/AskAI")),
   plans: lazy(() => import("./pages/Plans")),
-  image: lazy(() => import("./pages/ImageStudio")),
-  video: lazy(() => import("./pages/VideoStudio")),
-  studio2d: lazy(() => import("./pages/Studio2D")),
-  studio3d: lazy(() => import("./pages/Studio3D")),
-  texture: lazy(() => import("./pages/Texture")),
-  rig: lazy(() => import("./pages/Rig")),
-  pipeline: lazy(() => import("./pages/Pipeline")),
-  catalog: lazy(() => import("./pages/Catalog")),
-  jobs: lazy(() => import("./pages/Jobs")),
-  compare: lazy(() => import("./pages/Compare")),
-  servers: lazy(() => import("./pages/Servers")),
   settings: lazy(() => import("./pages/Settings")),
 };
 
@@ -42,32 +30,7 @@ function PageLoading() {
   );
 }
 
-// Its own window, not a tab: electron/main.cjs gives `/engine` its own geometry and its own name
-// in the taskbar. Read once at module scope, because the branch below decides which HOOKS run —
-// `useTurnEndNotifier` in a second window would fire every OS notification twice — and a value
-// that could change between renders would make that hook order illegal.
-const IS_ENGINE_WINDOW = typeof location !== "undefined"
-  && location.pathname.replace(/^\/+/, "").split("/")[0] === "engine";
-
-const EnginePage = lazy(() => import("./pages/Engine"));
-
-function EngineWindow() {
-  return (
-    <div className="h-screen w-screen overflow-hidden bg-bg text-text">
-      <Suspense fallback={<PageLoading />}>
-        <EnginePage />
-      </Suspense>
-      <Toasts />
-    </div>
-  );
-}
-
 export default function App() {
-  if (IS_ENGINE_WINDOW) return <EngineWindow />;
-  return <MainApp />;
-}
-
-function MainApp() {
   const tab = useStore((s) => s.tab);
   const enabledTabs = useStore((s) => s.enabledTabs);
   const loadPlugins = useStore((s) => s.loadPlugins);
@@ -89,7 +52,7 @@ function MainApp() {
   const effTab = allowed ? tab : "workspace";      // must match the page actually rendered
   const fullWidth = effTab === "mission"; // canvas tab uses the whole window
   // these manage their own full-window layout
-  const fullBleed = effTab === "workspace" || effTab === "chat" || effTab === "workflows" || effTab === "plans" || effTab === "video";
+  const fullBleed = effTab === "workspace" || effTab === "workflows" || effTab === "plans";
   return (
     <div className="h-screen flex flex-col bg-bg text-text">
       <TopNav />
@@ -107,7 +70,7 @@ function MainApp() {
       {showStatusBar ? (
         <StatusBar />
       ) : (
-        <button onClick={() => setShowStatusBar(true)} title="Show status bar (CPU / GPU / RAM)"
+        <button onClick={() => setShowStatusBar(true)} title="Show status bar (CPU / RAM)"
           className="fixed bottom-1.5 right-1.5 z-40 p-1.5 rounded-lg bg-panel border border-line text-muted hover:text-text shadow-card">
           <Gauge size={15} />
         </button>

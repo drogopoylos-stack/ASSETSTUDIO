@@ -12,12 +12,12 @@ writePaneAgent("left", "d--workspace", "claude", store);
 writePaneAgent("right", "d--workspace", "codex", store);
 assert.equal(paneAgent("left", "D--workspace", store), "claude");
 assert.equal(paneAgent("right", "d--workspace", store), "codex");
-writePaneAgent("right", "d--workspace", "deepseek-harness", store);
+writePaneAgent("right", "d--workspace", "codex", store);
 assert.equal(paneAgent("left", "d--workspace", store), "claude");
-assert.equal(paneAgent("right", "d--workspace", store), "deepseek-harness");
+assert.equal(paneAgent("right", "d--workspace", store), "codex");
 assert.equal(paneAgent("right", "d--other", store), "claude");
-assert.equal(feedAgent("deepseek-harness--d--workspace", "d--workspace"), "deepseek-harness");
-assert.equal(modeFallback("deepseek-harness"), "full");
+assert.equal(feedAgent("codex--d--workspace", "d--workspace"), "codex");
+assert.equal(modeFallback("codex"), "full");
 
 // THE PANE THE SUBAGENTS BUTTON OPENS. Clicking an agent in the rail turns a spare EDITOR pane into
 // an agent pane, and that pane is addressed by `feedOf(root, pane.id)` — the pane's stored engine

@@ -34,7 +34,6 @@ section("the id helpers agree on which engine a feed belongs to");
 // engine read back off it. If they disagree, every panel downstream is off by one engine.
 ok("a Claude feed is the folder", feedAgent("d--x", "d--x") === "claude");
 ok("a Codex feed names Codex", feedAgent("codex--d--x", "d--x") === "codex");
-ok("a DeepSeek feed names DeepSeek", feedAgent("deepseek-harness--d--x", "d--x") === "deepseek-harness");
 // The prefix only counts when the WHOLE folder id is the suffix: a Codex feed read against a
 // different folder is Claude's (the id does not belong to that folder at all).
 ok("a feed for another folder is not read as this one's",
@@ -91,9 +90,9 @@ ok("the composer checks the engine before handing off",
 ok("and the workspace handler refuses a non-Claude pane too",
    ws.includes('if (agentOf(rid, pane.id) !== "claude") return;'), true);
 ok("/compact is left to the backend, which knows what it means per engine",
-   ws.includes("r.compacted") && ws.includes("compactNow"));
+   ws.includes('message: "/compact"') && ws.includes("compactNow"));
 
-section("the DeepSeek live key is the feed's, so the turn bar finds its own rows");
+section("the live key is the feed's, so the turn bar finds its own rows");
 // The ledger is read per conversation (`mission._turn_rows` -> `turns.for_project(feedId)`); the
 // backend test pins the writer. This pins the frontend half: the feed polls the prefixed id.
 ok("the workspace feed id is prefixed for a non-Claude pane",

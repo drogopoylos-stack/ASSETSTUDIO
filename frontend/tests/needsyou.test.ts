@@ -47,13 +47,13 @@ ok("the pill is the only place it is drawn",
    "the old line at the top of the workspace must be gone");
 
 console.log("\nThe feature switch is a different question from the bar item");
-const engine = src("pages/SettingsEngine.tsx");
-ok("Settings still owns the capability", /key: "needs_you"/.test(engine));
+const settings = src("pages/Settings.tsx");
+ok("Settings still owns the capability", /key: "needs_you"/.test(settings));
 ok("...and says where the bar's own control is",
-   /gear at the right-hand end/.test(engine),
+   /gear at the right-hand end/.test(settings),
    "a user who wants it off will look at the bar first");
 ok("switched off, it is not polled either",
-   /not polled either/.test(engine) && /OFF_POLL_MS/.test(src("components/NeedsYouPill.tsx")));
+   /not polled either/.test(settings) && /OFF_POLL_MS/.test(src("components/NeedsYouPill.tsx")));
 
 console.log("\n  " + pass + " passed, " + fails.length + " failed");
 for (const f of fails) console.log("  FAIL  " + f);

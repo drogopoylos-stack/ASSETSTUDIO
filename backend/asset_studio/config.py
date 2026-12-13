@@ -151,7 +151,7 @@ for _p in (DATA_DIR, ASSETS_DIR, JOBS_DIR):
 # ---------------------------------------------------------------------------
 DEFAULT_SETTINGS: dict[str, Any] = {
     "host": "127.0.0.1",
-    "port": 8777,
+    "port": 8778,
     "default_providers": {
         "video": "minimax-h3",
         "image2d": "placeholder-image",
@@ -187,6 +187,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "workspace_autodiscover": True,
     # tell Claude (on studio sends) it can call the 2D/3D generator API. OFF by default: a fresh
     # PC's agents are told about the generators only when somebody turns this on.
+    "cc_agent_bridge": True,   # tell each engine how to call the other
     "studio_tools_prompt": False,
     # keep one live `claude` process per project so messages stream in instantly
     # (fire several back-to-back without waiting, like the VS Code extension)

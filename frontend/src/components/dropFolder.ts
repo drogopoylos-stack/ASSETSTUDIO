@@ -40,7 +40,7 @@ export type OpenPlan =
 
 const BROWSER_WHY =
   "A browser tab cannot see where a folder lives on disk. Use “Open a folder…”, " +
-  "or drag it into the Asset Studio window instead.";
+  "or drag it into the Asset Studio Light window instead.";
 
 /** Name a thing the way a person would read it back. */
 function quoted(items: Dropped[]): string {

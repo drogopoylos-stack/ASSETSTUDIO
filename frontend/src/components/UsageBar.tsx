@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ExternalLink, Gauge, KeyRound, Loader2, LogIn, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, Gauge, Loader2, LogIn, RefreshCw, X } from "lucide-react";
 import { api } from "../api/client";
 import { useStore } from "../store/useStore";
 import type { UsageAccount, UsageSummary } from "../types";
@@ -27,13 +27,6 @@ const FALLBACK_ACCOUNTS: UsageAccount[] = [
   { id: "claude", name: "Claude", kind: "plan", connect: "claude", connected: true },
   { id: "codex", name: "Codex (ChatGPT)", kind: "plan", connect: "codex", connected: true },
 ];
-
-/** What a stored key also switches on, said where the key is typed. */
-const KEY_ALSO: Record<string, string> = {
-  deepseek: "The same key turns on the DeepSeek Harness chat agent.",
-  kimi: "The same key turns on the Kimi K3 chat agent.",
-  openrouter: "To chat with OpenRouter models too, add OpenRouter in Settings → Models.",
-};
 
 /** One meter, whichever list it came from. */
 interface Row { key: string; label: string; short: string; percent: number; reset_seconds: number }
@@ -73,7 +66,7 @@ function rowsOf(usage: UsageSummary | null, now: number): Row[] {
   return out;
 }
 
-/** "Claude Pro", "Codex Plus", "DeepSeek API": the plan, with the account's name when the plan
+/** "Claude Pro", "Codex Plus": the plan, with the account's name when the plan
  *  alone does not say whose it is. */
 function planLabel(usage: UsageSummary, accounts: UsageAccount[]): string {
   const plan = usage.plan || "";
@@ -82,13 +75,12 @@ function planLabel(usage: UsageSummary, accounts: UsageAccount[]): string {
   return plan ? `${name} ${plan}` : name;
 }
 
-/** The sign-in or the API key for one account, inline under the bar. */
+/** The sign-in for one account, inline under the bar. */
 function ConnectPanel({ account, connected, onDone, onClose }: {
   account: UsageAccount; connected: boolean; onDone: () => void; onClose: () => void;
 }) {
   const toast = useStore((s) => s.toast);
   const [busy, setBusy] = useState("");
-  const [key, setKey] = useState("");
   const [opened, setOpened] = useState(false);
   const codex = useCodex(account.connect === "codex");
   const codexReady = !!codex.status?.ready;
@@ -136,35 +128,6 @@ function ConnectPanel({ account, connected, onDone, onClose }: {
           ) : <CodexSignIn status={codex.status} />
       )}
 
-      {account.connect === "key" && account.key && (
-        <>
-          <div className="flex items-center gap-1.5">
-            <input type="password" autoFocus value={key} onChange={(e) => setKey(e.target.value)}
-              placeholder={`${account.name} API key`} className="input !py-1 text-xs flex-1 min-w-0"
-              onKeyDown={(e) => { if (e.key === "Enter" && key.trim()) (e.currentTarget.nextSibling as HTMLButtonElement | null)?.click(); }} />
-            <button className={primary} disabled={!key.trim() || !!busy} onClick={() => act("save", async () => {
-              await api.setKey(account.key!, key.trim());
-              setKey("");
-              toast(`${account.name} key saved`, "ok");
-              onDone();
-            })}>{busy === "save" ? <Loader2 size={11} className="animate-spin" /> : <KeyRound size={11} />} Save key</button>
-            {connected && (
-              <button className={btn} disabled={!!busy} title="Delete the stored key" onClick={() => act("delete", async () => {
-                if (!confirm(`Delete the ${account.name} API key?`)) return;
-                await api.deleteKey(account.key!);
-                toast(`${account.name} key deleted`, "info");
-                onDone();
-              })}><Trash2 size={11} /> Delete</button>
-            )}
-          </div>
-          <div className="text-muted leading-snug">
-            The key is stored in the Windows keychain. The Studio uses it only to read the balance
-            and for the chat agent. {KEY_ALSO[account.id] || ""}
-            {account.key_url && <> <a className="inline-flex items-center gap-0.5 underline text-text" href={account.key_url}
-              target="_blank" rel="noreferrer">Get a key <ExternalLink size={10} /></a></>}
-          </div>
-        </>
-      )}
     </div>
   );
 }
@@ -222,8 +185,6 @@ export function UsageLimitsBar({ className, cli }: { className?: string; cli?: b
   const shownId = provider === "auto" ? usage?.provider || "" : provider;
   const shown = accounts.find((a) => a.id === shownId) || null;
   const needsConnect = !!usage && !usage.available && !!usage.needs_connect;
-  const plans = accounts.filter((a) => a.kind === "plan");
-  const balances = accounts.filter((a) => a.kind === "balance");
   const opt = (a: UsageAccount) => (
     <option key={a.id} value={a.id}>{a.name}{a.connected ? "" : " · not connected"}</option>
   );
@@ -233,19 +194,16 @@ export function UsageLimitsBar({ className, cli }: { className?: string; cli?: b
       className="bg-panel text-muted border border-line rounded px-1 py-0.5 text-[11px]"
       value={provider} onFocus={() => { void loadAccounts(); }} onChange={(event) => pick(event.target.value)}>
       <option value="auto">Auto</option>
-      <optgroup label="Plans (5h / weekly)">{plans.map(opt)}</optgroup>
-      {balances.length > 0 && <optgroup label="API keys (balance)">{balances.map(opt)}</optgroup>}
+      <optgroup label="Plans (5h / weekly)">{accounts.map(opt)}</optgroup>
     </select>
   );
 
-  // Connect (when the account is not signed in) or change the key (when it is one).
-  const connectButton = shown && (needsConnect || (shown.connect === "key" && shown.connected)) ? (
-    <button className={cls("inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]",
-      needsConnect ? "border-brand text-brand hover:bg-brand/10" : "border-line text-muted hover:text-text")}
-      title={needsConnect ? `Connect ${shown.name}` : `Change the ${shown.name} API key`}
+  // Connect, when the account is not signed in.
+  const connectButton = shown && needsConnect ? (
+    <button className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] border-brand text-brand hover:bg-brand/10"
+      title={`Connect ${shown.name}`}
       onClick={() => setConnectOpen((v) => !v)}>
-      {needsConnect ? <LogIn size={11} /> : <KeyRound size={11} />}
-      {needsConnect ? (shown.connect === "key" ? "Add API key" : "Sign in") : "Key"}
+      <LogIn size={11} /> Sign in
     </button>
   ) : null;
   const refreshButton = (

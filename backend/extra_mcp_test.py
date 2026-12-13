@@ -28,21 +28,21 @@ class ExtraMcpTests(unittest.TestCase):
         from asset_studio import cc_session, codex_app
         extra = {'photocraft': {'type': 'stdio', 'command': 'pc.exe', 'args': ['mcp']}}
         with tempfile.TemporaryDirectory() as folder:
-            with patch('asset_studio.extra_mcp.servers', side_effect=lambda cwd: json.loads(json.dumps(extra))), patch.object(cc_session, '_MCP_DIR', Path(folder)), patch.object(cc_session, '_mcp_on', return_value=True):
+            with patch('asset_studio.extra_mcp.servers', side_effect=lambda cwd: json.loads(json.dumps(extra))), patch.object(cc_session, '_MCP_DIR', Path(folder)):
                 config = json.loads(cc_session._mcp_config_file('test', folder).read_text())
                 self.assertEqual(config['mcpServers']['photocraft']['command'], 'pc.exe')
-                self.assertIn('studio', config['mcpServers'])
-                with patch.object(codex_app, '_developer_notes', return_value=''), patch.object(codex_app, '_hook_config', return_value={}), patch.object(codex_app, '_mcp_config', return_value={'command': 'python', 'args': ['mcp_engine.py'], 'env': {}}):
+                self.assertNotIn('studio', config['mcpServers'])
+                with patch.object(codex_app, '_developer_notes', return_value=''), patch.object(codex_app, '_hook_config', return_value={}):
                     config = codex_app._thread_params(folder, 'full', 'default')['config']['mcp_servers']
                     self.assertEqual(config['photocraft']['command'], 'pc.exe')
                     self.assertNotIn('type', config['photocraft'])
-                    self.assertIn('studio', config)
+                    self.assertNotIn('studio', config)
 
     def test_extra_server_available_when_studio_tools_are_off(self):
         from asset_studio import cc_session, codex_app
         extra = {'photocraft': {'type': 'stdio', 'command': 'pc.exe', 'args': ['mcp']}}
         with tempfile.TemporaryDirectory() as folder:
-            with patch('asset_studio.extra_mcp.servers', side_effect=lambda cwd: json.loads(json.dumps(extra))), patch.object(cc_session, '_MCP_DIR', Path(folder)), patch.object(cc_session, '_mcp_on', return_value=False):
+            with patch('asset_studio.extra_mcp.servers', side_effect=lambda cwd: json.loads(json.dumps(extra))), patch.object(cc_session, '_MCP_DIR', Path(folder)):
                 args = cc_session._claude_stream_args('claude', None, 'default', 'default', False, 'default', project_id='extra-test', cwd=folder)
                 config = json.loads(Path(args[args.index('--mcp-config') + 1]).read_text())
                 self.assertEqual(set(config['mcpServers']), {'photocraft'})

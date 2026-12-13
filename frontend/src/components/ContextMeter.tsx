@@ -52,10 +52,8 @@ export function ContextMeter({ data, projectId, folderId, className, onCompact, 
     return () => { window.removeEventListener("cc-agent", onEvt); window.clearInterval(iv); };
   }, [folder]);
 
-  // Kimi streams through the same engine with its own sessions → it gets the REAL context
-  // meter (the parent passes the kimi-- prefixed project id); only one-shot agents are stateless.
-  // An alternate engine's feed ("qwen--<folder>") is a real session with a real window.
-  if (agentSel && agentSel !== "claude" && agentSel !== "kimi" && feedAgent(projectId || folder, folder) === "claude") {
+  // Codex's feed ("codex--<folder>") is a real session with a real window.
+  if (agentSel && agentSel !== "claude" && feedAgent(projectId || folder, folder) === "claude") {
     const model = readPref("model", folder, agentSel, "default");
     const name = agentSel.charAt(0).toUpperCase() + agentSel.slice(1);
     return (
