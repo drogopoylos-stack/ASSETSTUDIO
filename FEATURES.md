@@ -8,7 +8,7 @@ This file is made from the code. A git hook builds it again on each commit, and 
 - Everything else - every route, page, setting, program and test - is read from the code.
 - `scripts/features/verify.py` checks a running installation against this file.
 
-**Size:** 16 features, 39 API groups with 325 endpoints, 20 UI pages, 96 settings, 139 test suites.
+**Size:** 16 features, 39 API groups with 325 endpoints, 20 UI pages, 96 settings, 140 test suites.
 
 ## How to check an installation
 
@@ -1103,7 +1103,7 @@ rigging, optimisation and QA. Each stage uses a free local model or a paid API.
 
 **Parts:** `jobs`, `providers`, `services`, `uploads`, `page:image`, `page:video`, `page:studio2d`, `page:studio3d`, `page:texture`, `page:rig`, `page:pipeline`, `page:jobs`, `page:servers`
 
-**Test suites for this feature:** `delegates_test.py`, `library_test.py`, `minimax_h3_image_test.py`, `queue_guard_test.py`, `remote_test.py`, `test:pollshare`, `video_test.py`
+**Test suites for this feature:** `delegates_test.py`, `lato2_test.py`, `library_test.py`, `minimax_h3_image_test.py`, `queue_guard_test.py`, `remote_test.py`, `test:pollshare`, `video_test.py`
 
 #### API `jobs` - `/api`, 6 endpoints
 
@@ -1143,7 +1143,7 @@ Code: `backend/asset_studio/routers/providers.py`
 
 - Settings: `custom_providers`, `tools`
 - Pages that use it: `page:settings`
-- Tests: `minimax_h3_image_test.py`, `queue_guard_test.py`, `test:pollshare`, `video_test.py`
+- Tests: `lato2_test.py`, `minimax_h3_image_test.py`, `queue_guard_test.py`, `test:pollshare`, `video_test.py`
 
 #### API `services` - `/api/services`, 7 endpoints
 
@@ -1576,6 +1576,7 @@ Slow, and left out of "all": `keeper_live_test.py`. Run it by name.
 | `install_test.py` | backend | `auth`, `autolearn`, `mission`, `settings`, `web`, `workspace` | A new PC, held to what it needs: every fault here was found by installing on an empty profile. |
 | `keeper_live_test.py` | backend | - | THE REAL THING: a real session, a real background agent, and the backend dying under it. |
 | `keeper_test.py` | backend | - | THE SESSION'S STDIN MUST OUTLIVE THE BACKEND. |
+| `lato2_test.py` | backend | `providers` | LATO.2 provider: availability, the child-process contract, Z-up -> Y-up, failure and cancel. |
 | `library_test.py` | backend | `catalog`, `jobs` | The model library (library.py) and the Catalog shelves, against a throwaway ASSET_STUDIO_DATA. |
 | `live_stage_test.py` | backend | `engine`, `live` | The 2D scene tools, with the page replaced by a fake: what they send, and what they keep on disk. |
 | `live_status_test.py` | backend | `mission`, `system` | Does the rail call a workspace "working" when its subagents are the ones working? |

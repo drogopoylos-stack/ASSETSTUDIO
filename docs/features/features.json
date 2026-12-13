@@ -1797,6 +1797,7 @@
     "tools"
    ],
    "tests": [
+    "lato2_test.py",
     "minimax_h3_image_test.py",
     "queue_guard_test.py",
     "test:pollshare",
@@ -3487,6 +3488,7 @@
    ],
    "tests": [
     "delegates_test.py",
+    "lato2_test.py",
     "library_test.py",
     "minimax_h3_image_test.py",
     "queue_guard_test.py",
@@ -5292,6 +5294,17 @@
     ],
     "pages": [],
     "summary": "THE SESSION'S STDIN MUST OUTLIVE THE BACKEND."
+   },
+   "lato2_test.py": {
+    "areas": [
+     "providers"
+    ],
+    "modules": [
+     "models",
+     "providers"
+    ],
+    "pages": [],
+    "summary": "LATO.2 provider: availability, the child-process contract, Z-up -> Y-up, failure and cancel."
    },
    "library_test.py": {
     "areas": [
