@@ -173,6 +173,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "unirig_path": "",
         # LATO.2 install (install_lato2.py). Blank = backend/third_party/LATO.2
         "lato2_dir": "",
+        # SkinTokens install (install_skintokens.py). Blank = backend/third_party/SkinTokens
+        "skintokens_dir": "",
         # Blank = auto-detect: the `claude` on PATH first (the copy `claude update` keeps
         # current), then the newest VSCode extension as a fallback. Set it only to PIN a
         # version on purpose — an explicit path stops tracking updates.

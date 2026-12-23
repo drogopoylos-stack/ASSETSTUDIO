@@ -65,6 +65,7 @@ _SPECS: list[tuple[str, str]] = [
     # --- rigging ----------------------------------------------------------
     ("rig.blender_rig", "BlenderRigProvider"),
     ("rig.unirig", "UniRigProvider"),
+    ("rig.skintokens", "SkinTokensProvider"),
     ("rig.tripo_rig", "TripoRigProvider"),
     ("rig.mixamo", "MixamoProvider"),
     # --- optimize ---------------------------------------------------------

@@ -130,6 +130,12 @@ LATO.2 (local image -> clean low-poly mesh, no ComfyUI, NVIDIA GPU with 8 GB+):
 It makes its own Python environment in backend\third_party\LATO.2 (about 12 GB),
 downloads the weights and tests one example. No CUDA toolkit or compiler is needed.
 Then the 3D stage offers "LATO.2", and each model it makes goes into the Catalog.
+
+SkinTokens (local auto-rigging: bones + skin weights, NVIDIA GPU with 14 GB+):
+    backend\.venv\Scripts\python.exe backend\install_skintokens.py
+It makes its own Python 3.11 environment in backend\third_party\SkinTokens (about 10 GB),
+downloads the weights and rigs the example giraffe. No CUDA toolkit or compiler is needed.
+Then the Rig stage offers "SkinTokens". A rig takes about 2 minutes.
 MiniMax H3 images (local, through ComfyUI): download the weights with
     python backend\install_h3_models.py "PATH_TO_COMFYUI"
 It resumes a broken download and checks each file's SHA-256.

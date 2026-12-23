@@ -553,7 +553,7 @@ stage**, with live previews, progress %, ETA and current step.
 | **2D processing** | Background removal, upscale, sprite slicer, atlas pack, PNG→WebP | — |
 | **3D generation** | TRELLIS / TRELLIS2, Hunyuan3D-2, **LATO.2 (clean low-poly, you set the vertex count)**, **procedural mesh (no key)** | Tripo, Meshy |
 | **Texturing** | TRELLIS2 projection, Hunyuan paint | Tripo, Meshy |
-| **Rigging** | Blender headless (auto-weights / Rigify), UniRig | Tripo auto-rig, Mixamo handoff |
+| **Rigging** | Blender headless (auto-weights / Rigify), UniRig, **SkinTokens (local, skeleton + skin weights)** | Tripo auto-rig, Mixamo handoff |
 | **Optimise** | `gltf-transform` (Draco + KTX2), web size budget | — |
 | **QA** | Headless turntable render (montage PNG + GIF, no GPU) | — |
 
@@ -568,6 +568,12 @@ vertices first, at the count you ask for (200-5000), and then predicts which one
 result is a 2-10k triangle mesh with no decimation step, untextured. It runs natively on Windows in
 its own environment (`python backend\install_lato2.py`, about 12 GB, no compiler; xformers takes
 the place of flash-attn), about 50 s a model on an RTX 3090, and files itself in the Catalog.
+
+**SkinTokens** (MIT, github.com/VAST-AI-Research/SkinTokens) is the successor of UniRig. One model
+writes the whole rig of a mesh, the bones and the skin weights, and exports a rigged GLB. It needs
+an NVIDIA GPU with 14 GB or more (an RTX 3090 is enough) and takes about 2 minutes a model. It runs
+in its own environment (`python backend\install_skintokens.py`, about 10 GB, no compiler; PyTorch
+SDPA takes the place of flash-attn). Its Blender helper listens on 127.0.0.1 only.
 
 Every provider is swappable from a dropdown with a free⇄API toggle, and a **brand-new AI can be
 added from Settings** (endpoint + templated request + response mapping — no code). Unavailable
