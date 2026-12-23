@@ -82,6 +82,18 @@ PLUGINS: list[dict[str, Any]] = [
     {"id": "cc_memory", "kind": "service", "group": "Chat helpers", "setting": "cc_memory",
      "label": "Auto-memory",
      "desc": "Give the agent the notes it saved about you and this project in earlier sessions."},
+    {"id": "cc_engine_on_demand", "kind": "service", "group": "Chat helpers", "setting": "cc_engine_on_demand",
+     "label": "Engine notes on demand",
+     "desc": "Keep the long Studio-engine instructions out of every message. The agent gets one line and "
+             "reads them when a task needs them, or start a message with /SE to send them at once."},
+    {"id": "cc_agent_profiles", "kind": "service", "group": "Chat helpers", "setting": "cc_agent_profiles",
+     "label": "Agents by model and effort",
+     "desc": "Lets you ask for \"an Opus 5.6 agent at xhigh\": every model and effort becomes a subagent "
+             "the chat can start by name."},
+    {"id": "game_dashboard", "kind": "service", "group": "Workspace", "setting": "game_dashboard",
+     "label": "Game review",
+     "desc": "A workspace panel with the project's models, pictures, sounds and video, to approve or "
+             "reject before an agent uses them."},
     {"id": "cc_autolearn", "kind": "service", "group": "Chat helpers", "setting": "cc_autolearn",
      "label": "Auto-learn skills",
      "desc": "Watch finished work for reusable build patterns and save them as skills. Runs on a "

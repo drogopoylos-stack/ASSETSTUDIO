@@ -31,12 +31,15 @@ import { useStore } from "../store/useStore";
 import { notesToPrompt } from "./diffNotes";
 import { FEED_DETAILS, detailSummary } from "./feedDetail";
 import { AgentMark } from "./ExplorerAgents";
-import type { AgentInfo, BoostStatus, RemoteStatus, ScheduledJob, SearchEntry, SlashCommand, WorkspaceRoot } from "../types";
+import type { AgentInfo, BoostStatus, McpServerRow, RemoteStatus, ScheduledJob, SearchEntry, SlashCommand, WorkspaceRoot } from "../types";
 import { cls, pollWhileVisible } from "./ui";
 import { agentKey, folderAgent, modeFallback, pinnedAgent, readEffort, readPref, writeEffort, writePref } from "./sendPrefs";
 import { VoiceButton, type VoiceState } from "./VoiceButton";
 import { DEEPSEEK_MODELS } from "./modelLabel";
 import { DeepSeekCreator } from "./DeepSeekCreator";
+import { ConnectorSwitches } from "./ConnectorSwitches";
+import { connectorHits, connectorSlug, connectorTitle, loadConnectors, openConnectors, switchConnector, useConnectors } from "./connectors";
+import { sideQuestion, useSide } from "./sideAsk";
 import { CODEX_ACCESS, CodexSettings, CodexSignIn, codexEffortRows, codexModeOf, codexModelRows, refreshCodex, useCodex } from "./CodexPanel";
 
 // Every version we name is pinned by FULL id, never by a bare alias, so a label can't start lying when
@@ -576,9 +579,21 @@ export function ChatComposer({
     { name: "/codex", desc: "Run this prompt with Codex — Claude stays idle, watch it live", scope: "builtin" },
     { name: "/claude", desc: "Run this prompt with Claude", scope: "builtin" },
     { name: "/btw", desc: "Live side-note — Claude sees it while working, keeps the main task going", scope: "builtin" },
+    { name: "/ask", desc: "Side question — a popup answers from this chat while the agent keeps working", scope: "builtin" },
+    { name: "/mcp", desc: "Connectors: see them and choose which ones this project uses", scope: "builtin" },
+    { name: "/SE", desc: "Studio engine: give this conversation the forge, modelling tools and live game link", scope: "builtin" },
     { name: "/steer", desc: "Correct the running Claude or Codex turn at its next step", scope: "builtin" },
   ];
-  const slashHits = [...LOCAL_AGENT_SLASH, ...slash].filter((c) => c.name.slice(1).toLowerCase().startsWith((trigger?.query || "").toLowerCase())).slice(0, 10);
+  const usesConnectors = !!projectId && (agentId === "claude" || isAltEngine(agent));
+  const connectors = useConnectors((s) => s.by[projectId]?.rows);
+  const slashOpen = trigger?.type === "slash";
+  useEffect(() => { if (usesConnectors && slashOpen) void loadConnectors(projectId); }, [projectId, usesConnectors, slashOpen]);
+  type SlashHit = Omit<SlashCommand, "scope"> & { scope: string; connector?: McpServerRow };
+  const slashConnectors: SlashHit[] = slashOpen && usesConnectors
+    ? connectorHits(connectors, trigger!.query).map((r) => ({ name: "/" + connectorSlug(r.name), connector: r, scope: r.on ? "on" : "off",
+        desc: r.on ? `Use ${connectorTitle(r.name)} in this message` : `Turn on ${connectorTitle(r.name)} in this project and use it` })) : [];
+  const slashNamed: SlashHit[] = [...LOCAL_AGENT_SLASH, ...slash].filter((c) => c.name.slice(1).toLowerCase().startsWith((trigger?.query || "").toLowerCase()));
+  const slashHits = [...slashNamed.slice(0, 10), ...slashConnectors];
   const menuOpen = !!trigger && (trigger.type === "file" ? fileHits.length > 0 : slashHits.length > 0);
   const menuItems: { label: string; sub: string; tag?: string }[] = trigger?.type === "file"
     ? fileHits.map((f) => ({ label: f.name, sub: f.rel }))
@@ -588,7 +603,16 @@ export function ChatComposer({
     if (!trigger) return;
     if (trigger.type === "slash") {
       const c = slashHits[idx]; if (!c) return;
-      setMsg(c.name + " ");
+      if (c.name === "/mcp") {
+        setMsg(""); setTrigger(null); openConnectors(projectId, rootName);
+        return;
+      }
+      if (c.connector) {
+        const { name, on } = c.connector, title = connectorTitle(name);
+        setMsg(`Use the ${title} connector: `);
+        if (!on) void switchConnector(projectId, name, true).then((ok) =>
+          ok ? toast(`${title} is on in this project from your next message`, "ok") : toast(`${title} could not be turned on`, "danger"));
+      } else setMsg(c.name + " ");
     } else {
       const f = fileHits[idx]; if (!f) return;
       const before = msg.slice(0, trigger.start);
@@ -804,6 +828,9 @@ export function ChatComposer({
       if ((r as any).respawn_reason === "settings") {
         toast("Setting changed mid-conversation — this answer re-sent the whole context as a cache miss, which bills like a fresh start. Change model / effort / mode between turns, not during one.", "warn");
       }
+      if ((r as any).settings_waiting?.includes("connectors")) {
+        toast("The connector change waits: this chat or its background agents still work. It starts with a later message, or now in a new conversation.", "info");
+      }
       if (steer || (r as any).steer_mode) {
         if ((r as any).steer_live) dropInflight(useFeed, payload);
         toast((r as any).steer_mode === "live"
@@ -839,6 +866,7 @@ export function ChatComposer({
   }
   function send(steer = false) {
     let text = msg.trim();
+    if (/^\/(mcp|connectors)$/i.test(text)) { snapshot(msg, true); setMsg(""); setTrigger(null); openConnectors(projectId, rootName); return; }
     // "/codex …" or "/claude …" runs THIS prompt on that agent (one-shot). For /codex, Claude
     // stays idle — Codex does the work and you watch it stream live in the feed below.
     let ov: { agent: string; model: string; effort: string; mode: string } | undefined;
@@ -879,6 +907,20 @@ export function ChatComposer({
       }
       toast(`${effAgent} isn't ready — set it up in the agent menu first`, "warn");
       setAgentMenu(true);
+      return;
+    }
+    // /ask: a question on the side, in its own popup. It is not a message, so nothing is sent to
+    // the agent, the turn goes on, and attachments stay for the next real message.
+    const side = sideQuestion(text);
+    if (side !== null) {
+      const cfg = ov ?? { agent: agentId, model, effort, mode };
+      const chat = { projectId, agent: cfg.agent, agentName: agents.find((a) => a.id === cfg.agent)?.name || cfg.agent,
+        rootName: rootName || "", path: rootPath || "", model: cfg.model, effort: cfg.effort, mode: cfg.mode,
+        session: ov ? "" : session, fresh: newSession };
+      snapshot(msg, true);
+      setMsg(""); setTrigger(null);
+      if (side) useSide.getState().ask(chat, side, ta.current);
+      else useSide.getState().reopen(chat, ta.current).then((ok) => { if (!ok) toast("Usage: /ask <your question>", "info"); });
       return;
     }
     // /clear: start a fresh conversation instead of round-tripping the command.
@@ -1307,6 +1349,7 @@ export function ChatComposer({
                 {blockedModel(model)!.reason} The Studio found that out from the last turn and will
                 try again by itself once a day.
               </p>)}</div>
+          {agentId !== "codex" && projectId && <ConnectorSwitches projectId={projectId} name={rootName} />}
           {/* Look — per project, because a workspace is where you read the conversation. It paints
               this pane only: the nav, the status bar and every other project stay as they are.
               When the whole studio is already in the console look there is nothing to switch on,

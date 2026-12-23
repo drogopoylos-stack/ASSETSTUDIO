@@ -50,6 +50,12 @@ everything around it.
 | **Plan usage** | Session (5h) and Weekly (7d) buckets against your real plan limits, each model's bucket separately. |
 | **What a turn cost** | Banked per turn: tokens in and out, cache reads, dollars. And tokens/sec per workspace, so you can see which model is actually fast here. |
 | **`/btw` side notes** | Say something to a turn that is already running. It is delivered **into** the turn rather than queued behind it. |
+| **`/ask` side question** | Ask something about the conversation while the agent works. A popup answers from a copy of the chat; the running turn does not see it and does not stop. Claude, Codex and the engines on Claude Code. |
+| **Connectors per project** | `/mcp` lists every MCP server with its state, and one switch per project. A connector that no chat of a project ever used starts off there, so its tool names cost nothing. |
+| **Engine notes on demand** | The Studio engine's notes stay out of the prompt until they are needed: `/SE` gives them to a conversation, and an agent can read them by itself. |
+| **Agents at an exact model and effort** | Every chat can start a subagent as `<model>-<effort>`, for example `haiku-5-5-low`. |
+| **Several Claude accounts** | Settings → Coding agents keeps each login in the credential store of the OS and switches between them. |
+| **Game review** | A panel beside the chat with every model, picture, sound and video of the project: look, compare, approve, or send a change request to an agent. |
 | **Scheduled messages** | Send a message in 20 minutes, or every weekday at 09:00. |
 | **Voice input** | On-device speech to text in the composer. Free, private, no key. A Groq cloud engine is available if you want it. |
 | **Checkpoints** | A checkpoint before every turn: see exactly what the agent changed, and revert it. |

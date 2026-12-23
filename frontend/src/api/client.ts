@@ -123,7 +123,11 @@ export const fileUrl = (path: string) => `/api/file?path=${encodeURIComponent(pa
 export const assetFileUrl = (id: string) => `/api/assets/${id}/file`;
 export const assetPreviewUrl = (id: string) => `/api/assets/${id}/preview`;
 
+export type GameAsset = {galleryId?:string;sources?:Record<string,string>;file:string;path:string;kind:string;version:string;modified:number;status:string};
 export const api = {
+  gameAssets:(path:string)=>req<{manual:boolean;partial:boolean;indexing?:boolean;assets:GameAsset[]}>("/api/workspace/game-assets?path="+encodeURIComponent(path)),
+  reviewAsset:(body:{provider?:string;path:string;manual?:boolean;file?:string;version?:string;decision?:string})=>
+    req<{ok:boolean}>("/api/workspace/game-assets",{method:"PUT",body:JSON.stringify(body)}),
   // system
   systemStats: () => req<SystemStats>("/api/system/stats"),
   systemInfo: () => req<any>("/api/system/info"),
@@ -791,6 +795,13 @@ export const api = {
   usageAccounts: () => req<{ accounts: import("../types").UsageAccount[] }>("/api/mission/usage/accounts", { timeoutMs: 60_000 }),
   missionContext: (projectId: string) =>
     req<import("../types").ContextInfo>(`/api/mission/projects/${encodeURIComponent(projectId)}/context`, { timeoutMs: 12_000 }),
+  mcpServers: (projectId: string) =>
+    req<import("../types").McpServers>(`/api/mcp/servers?project_id=${encodeURIComponent(projectId)}`),
+  mcpServersCheck: (projectId: string) =>
+    req<import("../types").McpServers>(`/api/mcp/servers/check?project_id=${encodeURIComponent(projectId)}`, { method: "POST", timeoutMs: 45_000 }),
+  mcpServerSwitch: (projectId: string, name: string, on: boolean) =>
+    req<import("../types").McpServers>("/api/mcp/servers",
+      { method: "POST", body: JSON.stringify({ project_id: projectId, name, on }) }),
   claudeStatus: () => req<{ available: boolean; path: string; models: string[]; modes: string[]; efforts: string[]; agents: import("../types").AgentInfo[];
     /** models the CLI offers that this account was refused on a real turn, keyed by model id */
     model_access?: Record<string, { reason: string; at: number }> }>("/api/mission/claude"),
@@ -936,6 +947,17 @@ export const api = {
     req<{ id: string; log: string; sending: boolean }>(`/api/mission/projects/${encodeURIComponent(projectId)}/agent-log?lines=${lines}`),
   /** `agent` = "codex" stops only the Codex turn; left out, the Claude session stops (and a Codex
    *  turn in the same folder with it). */
+  sideAsk: (projectId: string, body: { question: string; id: string; agent: string; model: string; effort: string;
+                                      permission_mode: string; session: string; path: string }) =>
+    req<{ ok: boolean; id?: string; answer?: string; seconds?: number; error?: string; cancelled?: boolean }>(
+      `/api/mission/projects/${encodeURIComponent(projectId)}/ask`, { method: "POST", body: JSON.stringify(body) }),
+  sideEarlier: (projectId: string, agent: string, session: string) =>
+    req<{ session: string; items: { id: string; question: string; answer: string; seconds: number }[] }>(
+      `/api/mission/projects/${encodeURIComponent(projectId)}/ask?agent=${encodeURIComponent(agent)}&session=${encodeURIComponent(session)}`),
+  sideClear: (projectId: string, agent: string, session: string) =>
+    req<{ ok: boolean }>(`/api/mission/projects/${encodeURIComponent(projectId)}/ask?agent=${encodeURIComponent(agent)}&session=${encodeURIComponent(session)}`,
+      { method: "DELETE" }),
+  sideCancel: (id: string) => req<{ ok: boolean }>(`/api/mission/ask/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   sessionCancel: (projectId: string, agent = "") =>
     req<any>(`/api/mission/projects/${encodeURIComponent(projectId)}/cancel-send${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`, { method: "POST" }),
   sessionRewind: (projectId: string, body: { uuid: string; message: string; model?: string; permission_mode?: string; fork?: boolean; effort?: string; thinking?: boolean; session?: string; path?: string; restore_files?: boolean }) =>
@@ -978,6 +1000,18 @@ export const api = {
     req<{ ok: boolean; error?: string; command?: string }>("/api/auth/claude/login", { method: "POST" }),
   claudeRecheck: () =>
     req<{ ok: boolean; needs_login: boolean; logged_in: boolean; reason: string }>("/api/auth/claude/recheck", { method: "POST" }),
+  // Several Claude accounts, one in use. A switch asks the CLI to confirm, so it can take seconds.
+  claudeAccounts: () => req<import("../types").ClaudeAccounts>("/api/auth/claude/accounts", { timeoutMs: 30_000 }),
+  claudeAccountSwitch: (account: string) =>
+    req<import("../types").ClaudeAccounts>("/api/auth/claude/accounts/switch",
+      { method: "POST", body: JSON.stringify({ account }), timeoutMs: 90_000 }),
+  claudeAccountForget: (account: string) =>
+    req<import("../types").ClaudeAccounts>("/api/auth/claude/accounts/forget",
+      { method: "POST", body: JSON.stringify({ account }), timeoutMs: 30_000 }),
+  claudeAccountAdd: () =>
+    req<{ ok: boolean; error?: string }>("/api/auth/claude/accounts/add", { method: "POST", timeoutMs: 30_000 }),
+  claudeAccountAddCancel: () =>
+    req<{ ok: boolean }>("/api/auth/claude/accounts/add/cancel", { method: "POST", timeoutMs: 30_000 }),
   compare: (body: any) =>
     req<AgentRun>("/api/agent/compare", { method: "POST", body: JSON.stringify(body) }),
 

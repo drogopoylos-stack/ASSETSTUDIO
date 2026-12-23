@@ -3,6 +3,7 @@ import { Check, ExternalLink, Gauge, KeyRound, Loader2, LogIn, RefreshCw, Trash2
 import { api } from "../api/client";
 import { useStore } from "../store/useStore";
 import type { UsageAccount, UsageSummary } from "../types";
+import { ACCOUNT_EVENT } from "./ClaudeAccounts";
 import { CodexSignIn, useCodex } from "./CodexPanel";
 import { JobProgress } from "./TopJobProgress";
 import { cls, Meter, meterFill, meterTone, pollWhileVisible } from "./ui";
@@ -203,6 +204,12 @@ export function UsageLimitsBar({ className, cli }: { className?: string; cli?: b
     return () => { alive = false; stop(); };
   }, [provider, nonce]);
   useEffect(() => pollWhileVisible(() => setNow(Date.now()), 30000), []);
+
+  useEffect(() => {                     // another Claude account: its numbers, not the old ones
+    const changed = () => setNonce((n) => n + 1);
+    window.addEventListener(ACCOUNT_EVENT, changed);
+    return () => window.removeEventListener(ACCOUNT_EVENT, changed);
+  }, []);
 
   // A stored choice that no longer exists falls back to Auto.
   useEffect(() => {

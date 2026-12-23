@@ -130,11 +130,42 @@
      "method": "GET",
      "path": "/api/auth/claude/limits",
      "summary": "Live usage-limit buckets (5h session / weekly / per-model e.g."
+    },
+    {
+     "function": "claude_account_list",
+     "method": "GET",
+     "path": "/api/auth/claude/accounts",
+     "summary": "Every account saved on this PC, which one is in use, and the sign-in in progress if any."
+    },
+    {
+     "function": "claude_account_switch",
+     "method": "POST",
+     "path": "/api/auth/claude/accounts/switch",
+     "summary": "Use another saved account, in every workspace."
+    },
+    {
+     "function": "claude_account_add",
+     "method": "POST",
+     "path": "/api/auth/claude/accounts/add",
+     "summary": "Sign in to one more account in the browser."
+    },
+    {
+     "function": "claude_account_add_cancel",
+     "method": "POST",
+     "path": "/api/auth/claude/accounts/add/cancel",
+     "summary": ""
+    },
+    {
+     "function": "claude_account_forget",
+     "method": "POST",
+     "path": "/api/auth/claude/accounts/forget",
+     "summary": "Remove a saved login from this PC."
     }
    ],
    "file": "backend/asset_studio/routers/auth.py",
    "pages": [
     "mission",
+    "settings",
     "shell",
     "workspace"
    ],
@@ -145,6 +176,8 @@
    "purpose": "Claude Code login state + in-app re-login (browser) when auth fails with a 401.",
    "settings": [],
    "tests": [
+    "claude_accounts_test.py",
+    "claude_login_test.py",
     "install_test.py"
    ]
   },
@@ -520,6 +553,7 @@
     "engines_test.py",
     "extra_mcp_test.py",
     "plan_usage_test.py",
+    "side_question_test.py",
     "stability_test.py",
     "steer_test.py"
    ]
@@ -666,7 +700,8 @@
    "pages": [
     "engine",
     "settings",
-    "shell"
+    "shell",
+    "workspace"
    ],
    "prefixes": [
     "/api/engine"
@@ -1227,6 +1262,7 @@
    ],
    "file": "backend/asset_studio/routers/local_servers.py",
    "pages": [
+    "dashboard",
     "servers",
     "settings",
     "shell"
@@ -1248,10 +1284,32 @@
      "method": "GET",
      "path": "/api/mcp/catalog",
      "summary": ""
+    },
+    {
+     "function": "servers",
+     "method": "GET",
+     "path": "/api/mcp/servers",
+     "summary": "The connectors of the Claude chats in one project, and which of them it uses."
+    },
+    {
+     "function": "check_servers",
+     "method": "POST",
+     "path": "/api/mcp/servers/check",
+     "summary": "Which connectors work right now."
+    },
+    {
+     "function": "switch_server",
+     "method": "POST",
+     "path": "/api/mcp/servers",
+     "summary": ""
     }
    ],
    "file": "backend/asset_studio/routers/mcp.py",
-   "pages": [],
+   "pages": [
+    "mission",
+    "shell",
+    "workspace"
+   ],
    "prefixes": [
     "/api/mcp"
    ],
@@ -1262,6 +1320,7 @@
     "cc_mcp"
    ],
    "tests": [
+    "connector_switches_test.py",
     "mcp_engine_test.py"
    ]
   },
@@ -1272,6 +1331,12 @@
      "method": "GET",
      "path": "/api/mission/overview",
      "summary": "Projects + active agents + running localhost servers + headline counts."
+    },
+    {
+     "function": "rail",
+     "method": "GET",
+     "path": "/api/mission/rail",
+     "summary": "Two facts per project for the workspace list's colours: when it last did anything, and whether its last turn ended on a question to you."
     },
     {
      "function": "project_feed",
@@ -1430,6 +1495,30 @@
      "summary": ""
     },
     {
+     "function": "ask_ask",
+     "method": "POST",
+     "path": "/api/mission/projects/{project_id}/ask",
+     "summary": "/ask: one question on the side."
+    },
+    {
+     "function": "ask_earlier",
+     "method": "GET",
+     "path": "/api/mission/projects/{project_id}/ask",
+     "summary": ""
+    },
+    {
+     "function": "ask_clear",
+     "method": "DELETE",
+     "path": "/api/mission/projects/{project_id}/ask",
+     "summary": ""
+    },
+    {
+     "function": "ask_cancel",
+     "method": "POST",
+     "path": "/api/mission/ask/{qid}/cancel",
+     "summary": ""
+    },
+    {
      "function": "attention",
      "method": "GET",
      "path": "/api/mission/attention",
@@ -1557,15 +1646,18 @@
     "workspace_roots"
    ],
    "tests": [
+    "agent_profiles_test.py",
     "agent_tokens_test.py",
     "agents_parallel_test.py",
     "attention_test.py",
     "cache_guard_test.py",
+    "claude_accounts_test.py",
     "claude_compact_test.py",
     "codex_account_test.py",
     "codex_app_test.py",
     "codex_panels_test.py",
     "codex_rail_test.py",
+    "connector_switches_test.py",
     "deepseek_test.py",
     "delegates_test.py",
     "engine_parity_test.py",
@@ -1582,6 +1674,7 @@
     "restart_test.py",
     "session_modes_test.py",
     "session_survival_test.py",
+    "side_question_test.py",
     "sonnet_test.py",
     "steer_test.py",
     "subagents_scan_test.py",
@@ -1638,10 +1731,12 @@
    "tests": [
     "agent_tokens_test.py",
     "attention_test.py",
+    "claude_accounts_test.py",
     "claude_compact_test.py",
     "codex_app_test.py",
     "codex_panels_test.py",
     "codex_rail_test.py",
+    "connector_switches_test.py",
     "deepseek_test.py",
     "delegates_test.py",
     "engine_parity_test.py",
@@ -1800,6 +1895,7 @@
     "lato2_test.py",
     "minimax_h3_image_test.py",
     "queue_guard_test.py",
+    "skintokens_test.py",
     "test:pollshare",
     "video_test.py"
    ]
@@ -2195,6 +2291,7 @@
     "queue_guard_test.py",
     "remote_test.py",
     "rtk_test.py",
+    "side_question_test.py",
     "subagent_notes_test.py",
     "web_tools_test.py"
    ]
@@ -2360,6 +2457,7 @@
     "port"
    ],
    "tests": [
+    "agent_profiles_test.py",
     "agent_tokens_test.py",
     "live_status_test.py",
     "queue_guard_test.py",
@@ -2640,7 +2738,8 @@
    ],
    "file": "backend/asset_studio/routers/workflows.py",
    "pages": [
-    "workflows"
+    "workflows",
+    "workspace"
    ],
    "prefixes": [
     "/api/workflows"
@@ -2764,6 +2863,12 @@
      "summary": "Where a chat link actually points, without opening anything — for \"copy full path\"."
     },
     {
+     "function": "first_existing",
+     "method": "POST",
+     "path": "/api/workspace/first",
+     "summary": "The first of these places that exists, for a name written in a chat answer."
+    },
+    {
      "function": "reveal",
      "method": "POST",
      "path": "/api/workspace/reveal",
@@ -2870,6 +2975,30 @@
      "method": "GET",
      "path": "/api/workspace/new-game/defaults",
      "summary": "What the New game dialog starts from: folder, engine, install, and whether npm is here."
+    },
+    {
+     "function": "generated_gallery",
+     "method": "GET",
+     "path": "/api/workspace/generated",
+     "summary": ""
+    },
+    {
+     "function": "generated_image",
+     "method": "GET",
+     "path": "/api/workspace/generated/{uid}",
+     "summary": ""
+    },
+    {
+     "function": "game_assets",
+     "method": "GET",
+     "path": "/api/workspace/game-assets",
+     "summary": ""
+    },
+    {
+     "function": "review_asset",
+     "method": "PUT",
+     "path": "/api/workspace/game-assets",
+     "summary": ""
     }
    ],
    "file": "backend/asset_studio/routers/workspace.py",
@@ -2877,6 +3006,7 @@
     "engine",
     "mission",
     "settings",
+    "shell",
     "workspace"
    ],
    "prefixes": [
@@ -2895,6 +3025,7 @@
    "settings": [
     "cc_graphify",
     "chrome_path",
+    "game_dashboard",
     "host",
     "new_game_engine",
     "new_game_install",
@@ -2913,6 +3044,7 @@
     "new_game_test.py",
     "polyhaven_test.py",
     "remote_test.py",
+    "review_sources_test.py",
     "session_survival_test.py",
     "test:openmodel",
     "workspace_access_test.py"
@@ -3011,6 +3143,7 @@
     "/api/system/version"
    ],
    "tests": [
+    "agent_profiles_test.py",
     "agent_tokens_test.py",
     "features_map_test.py",
     "live_status_test.py",
@@ -3039,6 +3172,13 @@
     "cc_session",
     "session_keeper",
     "live_notes",
+    "side_question",
+    "mcp_switches",
+    "agent_profiles",
+    "claude_accounts",
+    "game_review",
+    "review_sources",
+    "image_gallery",
     "btw_hook",
     "session_hook",
     "hook_events",
@@ -3074,6 +3214,7 @@
    ],
    "tests": [
     "adopt_sig_test.py",
+    "agent_profiles_test.py",
     "agent_tokens_test.py",
     "agent_tools_test.py",
     "agents_parallel_test.py",
@@ -3081,12 +3222,15 @@
     "boost_test.py",
     "cache_guard_test.py",
     "cc_control_test.py",
+    "claude_accounts_test.py",
     "claude_compact_test.py",
+    "claude_login_test.py",
     "cmdline_fit_test.py",
     "codex_account_test.py",
     "codex_app_test.py",
     "codex_panels_test.py",
     "codex_rail_test.py",
+    "connector_switches_test.py",
     "deepseek_test.py",
     "delegates_test.py",
     "engine_parity_test.py",
@@ -3109,8 +3253,10 @@
     "plan_usage_test.py",
     "remote_test.py",
     "restart_test.py",
+    "review_sources_test.py",
     "session_modes_test.py",
     "session_survival_test.py",
+    "side_question_test.py",
     "sonnet_test.py",
     "steer_test.py",
     "subagent_notes_test.py",
@@ -3125,7 +3271,7 @@
     "test:engines",
     "test:feeddetail",
     "test:feedscroll",
-    "test:models",
+    "test:needsyou",
     "test:pollshare",
     "test:sendprefs",
     "test:steer",
@@ -3146,7 +3292,8 @@
     "/api/mission/cache-guard"
    ],
    "tests": [
-    "cache_guard_test.py"
+    "cache_guard_test.py",
+    "claude_accounts_test.py"
    ],
    "title": "The prompt cache guard"
   },
@@ -3189,6 +3336,7 @@
     "extra_mcp_test.py",
     "plan_usage_test.py",
     "session_modes_test.py",
+    "side_question_test.py",
     "stability_test.py",
     "steer_test.py"
    ],
@@ -3217,6 +3365,7 @@
     "new_game_test.py",
     "polyhaven_test.py",
     "remote_test.py",
+    "review_sources_test.py",
     "session_survival_test.py",
     "test:agentpanes",
     "test:agenttokens",
@@ -3228,7 +3377,6 @@
     "test:feeddetail",
     "test:feedscroll",
     "test:gitmarks",
-    "test:models",
     "test:needsyou",
     "test:openmodel",
     "test:sendprefs",
@@ -3268,6 +3416,7 @@
     "/api/workflows"
    ],
    "tests": [
+    "agent_profiles_test.py",
     "agent_tokens_test.py",
     "live_status_test.py",
     "restart_test.py",
@@ -3493,6 +3642,7 @@
     "minimax_h3_image_test.py",
     "queue_guard_test.py",
     "remote_test.py",
+    "skintokens_test.py",
     "test:pollshare",
     "video_test.py"
    ],
@@ -3558,8 +3708,10 @@
     "agent_tools_test.py",
     "agents_parallel_test.py",
     "boost_test.py",
+    "claude_accounts_test.py",
     "codex_account_test.py",
     "codex_panels_test.py",
+    "connector_switches_test.py",
     "deepseek_test.py",
     "engine_fixes_test.py",
     "engine_parity_test.py",
@@ -3571,6 +3723,7 @@
     "queue_guard_test.py",
     "remote_test.py",
     "rtk_test.py",
+    "side_question_test.py",
     "skill_sync_test.py",
     "skills_test.py",
     "subagent_notes_test.py",
@@ -3635,6 +3788,7 @@
    "areas": [
     "catalog",
     "git",
+    "local_servers",
     "mission",
     "settings",
     "system"
@@ -3726,6 +3880,7 @@
     "chat_models",
     "codex",
     "deepseek_creator",
+    "mcp",
     "mission",
     "settings",
     "terminal",
@@ -3743,7 +3898,7 @@
     "test:engines",
     "test:feeddetail",
     "test:feedscroll",
-    "test:models",
+    "test:needsyou",
     "test:sendprefs",
     "test:steer"
    ],
@@ -3798,6 +3953,7 @@
   "settings": {
    "areas": [
     "app",
+    "auth",
     "catalog",
     "chat_models",
     "codex",
@@ -3834,10 +3990,12 @@
     "engine",
     "jobs",
     "local_servers",
+    "mcp",
     "mission",
     "review",
     "settings",
-    "system"
+    "system",
+    "workspace"
    ],
    "file": "frontend/src/App.tsx",
    "label": "App shell",
@@ -3916,14 +4074,17 @@
     "chat_models",
     "codex",
     "deepseek_creator",
+    "engine",
     "git",
     "live",
+    "mcp",
     "mission",
     "settings",
     "skills",
     "terminal",
     "voice",
     "web",
+    "workflows",
     "workspace",
     "worktrees"
    ],
@@ -3940,7 +4101,6 @@
     "test:feeddetail",
     "test:feedscroll",
     "test:gitmarks",
-    "test:models",
     "test:needsyou",
     "test:sendprefs",
     "test:settingsswitches",
@@ -4053,6 +4213,13 @@
    ],
    "label": "1M context"
   },
+  "cc_agent_profiles": {
+   "areas": [],
+   "defaults": [
+    "True"
+   ],
+   "label": ""
+  },
   "cc_animate": {
    "areas": [
     "live"
@@ -4118,6 +4285,13 @@
     "False"
    ],
    "label": "Debugger"
+  },
+  "cc_engine_on_demand": {
+   "areas": [],
+   "defaults": [
+    "True"
+   ],
+   "label": ""
   },
   "cc_engine_subagents": {
    "areas": [],
@@ -4445,6 +4619,15 @@
     "review"
    ],
    "defaults": [],
+   "label": ""
+  },
+  "game_dashboard": {
+   "areas": [
+    "workspace"
+   ],
+   "defaults": [
+    "True"
+   ],
    "label": ""
   },
   "gpu_idle_release_seconds": {
@@ -4782,6 +4965,21 @@
     "pages": [],
     "summary": "Does the Engine window see a GLB that an agent wrote with its own tools?"
    },
+   "agent_profiles_test.py": {
+    "areas": [
+     "mission",
+     "system"
+    ],
+    "modules": [
+     "agent_profiles",
+     "cc_session",
+     "config",
+     "model_access",
+     "subagents"
+    ],
+    "pages": [],
+    "summary": "Agent profiles: a subagent on an exact model at an exact effort, picked by name."
+   },
    "agent_tokens_test.py": {
     "areas": [
      "mission",
@@ -4900,6 +5098,26 @@
     "pages": [],
     "summary": "A TOOL CALL THAT WAITS FOR THE HOST MUST NOT WAIT FOREVER."
    },
+   "claude_accounts_test.py": {
+    "areas": [
+     "auth",
+     "mission",
+     "plans"
+    ],
+    "modules": [
+     "cache_guard",
+     "cc_session",
+     "claude_accounts",
+     "claude_auth",
+     "config",
+     "keychain",
+     "mission",
+     "model_access",
+     "usage"
+    ],
+    "pages": [],
+    "summary": "Several Claude accounts: which one is kept, which one is used, and whose usage is shown."
+   },
    "claude_compact_test.py": {
     "areas": [
      "mission",
@@ -4912,6 +5130,16 @@
     ],
     "pages": [],
     "summary": "Claude context meter regression tests, isolated from accounts and vendor calls."
+   },
+   "claude_login_test.py": {
+    "areas": [
+     "auth"
+    ],
+    "modules": [
+     "claude_auth"
+    ],
+    "pages": [],
+    "summary": ""
    },
    "cli_agents_test.py": {
     "areas": [],
@@ -4996,6 +5224,21 @@
     ],
     "pages": [],
     "summary": ""
+   },
+   "connector_switches_test.py": {
+    "areas": [
+     "mcp",
+     "mission",
+     "plans"
+    ],
+    "modules": [
+     "cc_session",
+     "extra_mcp",
+     "mcp_switches",
+     "mission"
+    ],
+    "pages": [],
+    "summary": "Which connectors a project uses, memory off, and engine notes on demand."
    },
    "deepseek_creator_test.py": {
     "areas": [
@@ -5664,6 +5907,18 @@
     "pages": [],
     "summary": "Does a restart actually replace the backend, and can the launcher find what to end?"
    },
+   "review_sources_test.py": {
+    "areas": [
+     "workspace"
+    ],
+    "modules": [
+     "game_review",
+     "image_gallery",
+     "review_sources"
+    ],
+    "pages": [],
+    "summary": ""
+   },
    "review_tabs_test.py": {
     "areas": [
      "engine",
@@ -5727,6 +5982,21 @@
     "pages": [],
     "summary": "THE BACKEND STOPPING MUST NEVER STOP A SESSION."
    },
+   "side_question_test.py": {
+    "areas": [
+     "codex",
+     "mission",
+     "settings"
+    ],
+    "modules": [
+     "agents",
+     "cc_session",
+     "codex_app",
+     "side_question"
+    ],
+    "pages": [],
+    "summary": "/ask: A QUESTION ON THE SIDE MUST NEVER TOUCH THE TURN THAT IS RUNNING."
+   },
    "skill_sync_test.py": {
     "areas": [
      "skills"
@@ -5749,6 +6019,17 @@
     ],
     "pages": [],
     "summary": "Every skill this repository ships, held to the rules that make one work."
+   },
+   "skintokens_test.py": {
+    "areas": [
+     "providers"
+    ],
+    "modules": [
+     "models",
+     "providers"
+    ],
+    "pages": [],
+    "summary": "SkinTokens provider: availability, the worker command line, failure and cancel."
    },
    "sonnet_test.py": {
     "areas": [
@@ -5977,6 +6258,11 @@
     ],
     "summary": "A BUSY CODEX IS NOT A SIGNED-OUT CODEX, AND A 251 MB CONVERSATION NEEDS A DOOR OUT."
    },
+   "test:connectors": {
+    "areas": [],
+    "pages": [],
+    "summary": ""
+   },
    "test:constraints": {
     "areas": [],
     "pages": [
@@ -6148,10 +6434,7 @@
    },
    "test:models": {
     "areas": [],
-    "pages": [
-     "mission",
-     "workspace"
-    ],
+    "pages": [],
     "summary": "One name per model id, and the trap that made this file: the rules are substring rules in order, so `opus-5` also matches `claude-opus-5-5`."
    },
    "test:modstack": {
@@ -6171,6 +6454,7 @@
    "test:needsyou": {
     "areas": [],
     "pages": [
+     "mission",
      "settings",
      "shell",
      "workspace"
@@ -6277,6 +6561,11 @@
      "engine"
     ],
     "summary": "Shape keys (shapekeys.ts, ops.applyShapes), with real three: a key becomes a named relative morph target at its value, finds every copy of a corner by place, and is bake…"
+   },
+   "test:sideask": {
+    "areas": [],
+    "pages": [],
+    "summary": "/ask is a question in its own popup."
    },
    "test:skillgroups": {
     "areas": [],

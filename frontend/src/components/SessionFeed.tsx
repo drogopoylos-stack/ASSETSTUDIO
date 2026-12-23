@@ -1449,6 +1449,12 @@ const Markdown = memo(function Markdown({ text }: { text: string }) {
   return <MessageDirs.Provider value={dirs}><MarkdownBody text={text} /></MessageDirs.Provider>;
 });
 
+/** The chat's own Markdown for a text outside the feed (the /ask popup), with working file links. */
+export function ChatMarkdown({ text, projectId, path }: { text: string; projectId: string; path: string }) {
+  const ctx = useMemo(() => ({ id: projectId, path, notes: "" }), [projectId, path]);
+  return <FeedProject.Provider value={ctx}><Markdown text={text} /></FeedProject.Provider>;
+}
+
 const MarkdownBody = memo(function MarkdownBody({ text }: { text: string }) {
   const src = (text || "").split("\n");
   const out: React.ReactNode[] = [];

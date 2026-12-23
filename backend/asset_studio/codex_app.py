@@ -2300,6 +2300,86 @@ def run_once(cwd: str, prompt: str, model: str = "default", effort: str = "defau
 
 
 # ---------------------------------------------------------------------------
+# /ask: a question on the side (side_question.py)
+# ---------------------------------------------------------------------------
+_SIDE_RULES = """This is a side question from the user, asked beside the conversation above. You are a separate copy of that conversation. The main agent keeps working and does not see this.
+- Answer directly and briefly, in one reply, from what the conversation already contains.
+- Do not use tools, run commands, read files or change anything, and do not continue the main task.
+- If the conversation does not hold the answer, say so and suggest to ask in the main chat."""
+
+
+def thread_of(project_id: str, session: str = "") -> str:
+    return _active_thread(bare(project_id), session)
+
+
+def side_cancel(rid: str) -> bool:
+    w = _SIDE.get(rid)
+    if w is None:
+        return False
+    w["cancelled"] = True
+    w["ev"].set()
+    return True
+
+
+_SIDE: dict[str, dict] = {}
+
+
+def side_question(project_id: str, thread: str, question: str, history: Optional[list] = None, rid: str = "",
+                  path: str = "", timeout: float = 170.0) -> dict:
+    """Answer from a temporary, read-only fork of the thread. The thread itself is not touched, and
+    the fork is never saved."""
+    try:
+        srv = server()
+        if srv is None:
+            return {"error": "Codex is not installed."}
+        if not ready_to_chat(_read_account(srv)):
+            return {"error": "Codex is not signed in. Sign in from the chat box."}
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"Codex could not start: {getattr(e, 'message', e)}"}
+    params: dict = {"threadId": thread, "ephemeral": True, "excludeTurns": True,
+                    "approvalPolicy": "never", "sandbox": "read-only"}
+    cwd = known_cwd(project_id) or path
+    if cwd:
+        params["cwd"] = cwd
+    w: dict = {"ev": threading.Event(), "texts": [], "error": "", "cancelled": False}
+    tid = turn = ""
+    _SIDE[rid] = w
+    try:
+        r = srv.request("thread/fork", params, timeout=60) or {}
+        tid = str((r.get("thread") or {}).get("id") or "")
+        if not tid:
+            return {"error": "Codex opened no side conversation."}
+        _WAITERS[tid] = w
+        _STASH.pop(tid, None)
+        before = "".join(f"Earlier side question: {h.get('question')}\nYour answer: {h.get('response')}\n\n"
+                         for h in (history or [])[-20:])
+        start: dict = {"threadId": tid, "input": _inputs(f"{_SIDE_RULES}\n\n{before}The question: {question}", None),
+                       "approvalPolicy": "never", "sandboxPolicy": _policy("read-only")[1]}
+        fx = fit_effort(str(r.get("model") or ""), "low")     # an answer from memory, wanted now
+        if fx:
+            start["effort"] = fx
+        if not w["cancelled"]:
+            t = srv.request("turn/start", start, timeout=60) or {}
+            turn = str((t.get("turn") or {}).get("id") or "")
+            if not w["ev"].wait(timeout):
+                w["error"] = "Codex did not answer in time. Ask again."
+        if w["cancelled"]:
+            return {"cancelled": True}
+        text = (w["texts"] or [""])[-1].strip()
+        return {"answer": text} if text else {"error": w["error"] or "Codex gave no answer."}
+    except RpcError as e:
+        return {"error": f"Codex: {e.message}"}
+    finally:
+        if turn and (w["cancelled"] or not w["ev"].is_set()):
+            try:
+                srv.request("turn/interrupt", {"threadId": tid, "turnId": turn}, timeout=10)
+            except Exception:  # noqa: BLE001 - it ends by itself
+                pass
+        _SIDE.pop(rid, None)
+        _WAITERS.pop(tid, None)
+
+
+# ---------------------------------------------------------------------------
 # Live state (the answer being written, the working line)
 # ---------------------------------------------------------------------------
 def live_state(project_id: str) -> dict:

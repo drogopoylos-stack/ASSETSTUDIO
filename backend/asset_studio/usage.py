@@ -20,9 +20,13 @@ import httpx
 from .config import DATA_DIR, claude_home
 
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
-_CACHE: dict = {"ts": 0.0, "data": None}      # last response served (success or fallback)
-_GOOD: dict = {"data": None}                  # last SUCCESSFUL fetch (for graceful fallback)
-_RETRY_AFTER: dict = {"ts": 0.0}              # don't call the API again before this time
+# EVERYTHING HERE IS KEPT PER ACCOUNT. It was one slot for the whole PC, so after a sign-in with
+# another account the bar went on showing the old account's numbers: the new login met a 429 and the
+# "last known values" it fell back to were somebody else's (2026-12-15).
+_CACHE: dict = {"ts": 0.0, "data": None, "id": ""}   # last response served (success or fallback)
+_GOOD: dict = {}                              # account id -> last SUCCESSFUL fetch
+_GOOD_LOADED = [False]
+_RETRY_AFTER: dict = {}                       # account id -> don't call the API before this time
 _TTL = 90.0
 # last-good survives restarts: without this, a backend that starts INSIDE a 429 backoff
 # window has nothing to fall back to and the UI shows a raw error instead of numbers
@@ -30,13 +34,33 @@ _GOOD_F = DATA_DIR / "usage_cache.json"
 
 
 def _load_good() -> None:
-    if _GOOD["data"] is None:
-        try:
-            d = json.loads(_GOOD_F.read_text(encoding="utf-8"))
+    """A file from before accounts holds one answer and does not say whose; it is not used."""
+    if _GOOD_LOADED[0]:
+        return
+    _GOOD_LOADED[0] = True
+    try:
+        for aid, d in (json.loads(_GOOD_F.read_text(encoding="utf-8")).get("accounts") or {}).items():
             if isinstance(d, dict) and d.get("available"):
-                _GOOD["data"] = d
-        except Exception:
-            pass
+                _GOOD.setdefault(aid, d)
+    except Exception:
+        pass
+
+
+def _still_open(rows: list) -> list:
+    """The buckets whose window has not reset since they were read. After the reset the old percentage
+    is not "last known", it is wrong: the allowance started again from zero."""
+    return [w for w in rows or [] if not w.get("resets_at") or _reset_seconds(w["resets_at"]) > 0]
+
+
+def last_known(account: str) -> dict | None:
+    """What the meter last read for an account that is not in use. Never asks the API."""
+    _load_good()
+    d = _GOOD.get(account)
+    if not d:
+        return None
+    return {"windows": [{**w, "reset_seconds": _reset_seconds(w.get("resets_at"))}
+                        for w in _still_open(d.get("windows"))],
+            "limits": _still_open(d.get("limits")), "at": d.get("generated_at") or 0}
 
 
 def _creds() -> dict:
@@ -96,18 +120,21 @@ def invalidate() -> None:
 
 def compute(force: bool = False) -> dict:
     now = time.time()
-    if not force and _CACHE["data"] and (now - _CACHE["ts"]) < _TTL:
-        return _CACHE["data"]
-
+    from . import claude_accounts
     creds = _creds()
+    # From the SAME read as the token below, so an answer can never be filed under another account.
+    acct = claude_accounts.id_of(creds)
+    if not force and _CACHE["data"] and _CACHE["id"] == acct and (now - _CACHE["ts"]) < _TTL:
+        return _CACHE["data"]
+    claude_accounts.sync()        # keep this login, so signing in with another one does not lose it
     token = creds.get("accessToken")
     plan = _plan_label(creds)
     if not token:
-        return _fallback(plan, "No Claude Code credentials found (~/.claude/.credentials.json).")
+        return _fallback(acct, plan, "No Claude Code credentials found (~/.claude/.credentials.json).")
 
     # rate-limit backoff: keep serving the last known usage instead of hammering the API
-    if now < _RETRY_AFTER["ts"]:
-        return _fallback(plan, "usage API rate-limited — showing last known values")
+    if now < _RETRY_AFTER.get(acct, 0.0):
+        return _fallback(acct, plan, "usage API rate-limited — showing last known values")
 
     headers = {
         "Authorization": f"Bearer {token}",
@@ -118,7 +145,7 @@ def compute(force: bool = False) -> dict:
     try:
         r = httpx.get(USAGE_URL, headers=headers, timeout=12)
     except Exception as e:
-        return _fallback(plan, f"request failed: {e}")
+        return _fallback(acct, plan, f"request failed: {e}")
     if r.status_code == 429:
         wait = 300
         ra = r.headers.get("retry-after")
@@ -127,8 +154,8 @@ def compute(force: bool = False) -> dict:
                 wait = max(120, min(900, int(ra)))
         except ValueError:
             pass
-        _RETRY_AFTER["ts"] = time.time() + wait
-        return _fallback(plan, "usage API rate-limited — showing last known values")
+        _RETRY_AFTER[acct] = time.time() + wait
+        return _fallback(acct, plan, "usage API rate-limited — showing last known values")
     if r.status_code == 401:
         try:
             from . import claude_auth
@@ -138,9 +165,9 @@ def compute(force: bool = False) -> dict:
             claude_auth.report_401("usage", "Your Claude login expired (401). Log in again to keep using Claude Code.")
         except Exception:
             pass
-        return _fallback(plan, "Claude credentials expired — open Claude Code once to refresh, then retry.")
+        return _fallback(acct, plan, "Claude credentials expired — open Claude Code once to refresh, then retry.")
     if r.status_code != 200:
-        return _fallback(plan, f"usage API returned HTTP {r.status_code}")
+        return _fallback(acct, plan, f"usage API returned HTTP {r.status_code}")
 
     d = r.json()
 
@@ -186,11 +213,12 @@ def compute(force: bool = False) -> dict:
         } if extra else None,
         "stale": False, "source": "api", "generated_at": time.time(),
     }
-    _RETRY_AFTER["ts"] = 0.0      # healthy again — clear any backoff
-    _GOOD["data"] = data
+    _RETRY_AFTER.pop(acct, None)  # healthy again — clear any backoff
+    _load_good()                  # the other accounts' numbers, before the file is written again
+    _GOOD[acct] = data
     try:
         _GOOD_F.parent.mkdir(parents=True, exist_ok=True)
-        _GOOD_F.write_text(json.dumps(data), encoding="utf-8")
+        _GOOD_F.write_text(json.dumps({"accounts": _GOOD}), encoding="utf-8")
     except Exception:
         pass
     try:
@@ -198,22 +226,31 @@ def compute(force: bool = False) -> dict:
         claude_auth.report_ok("usage")   # a real account call succeeded → auth is good
     except Exception:
         pass
-    return _store(data)
+    return _store(acct, data)
 
 
-def _fallback(plan: str, err: str) -> dict:
-    """Serve the last *successful* usage (marked stale) instead of blanking out on a
+def _fallback(acct: str, plan: str, err: str) -> dict:
+    """Serve THIS account's last *successful* usage (marked stale) instead of blanking out on a
     transient error/429 — so the bar keeps showing numbers."""
     _load_good()                  # a restart during backoff still has the on-disk snapshot
-    if _GOOD["data"]:
-        g = dict(_GOOD["data"])
-        g["stale"] = True
-        g["error"] = err
-        g["generated_at"] = time.time()
-        return _store(g)
-    return _store({"available": False, "plan": plan, "windows": [], "limits": [], "stale": True, "error": err})
+    good = _GOOD.get(acct)
+    if good:
+        g = dict(good)
+        g["windows"], g["limits"] = _still_open(g.get("windows")), _still_open(g.get("limits"))
+        if g["windows"] or g["limits"]:
+            g["stale"] = True
+            g["error"] = err
+            g["as_of"] = good.get("generated_at") or 0
+            g["generated_at"] = time.time()
+            return _store(acct, g)
+    return _store(acct, {"available": False, "plan": plan, "windows": [], "limits": [], "stale": True,
+                         "error": err.replace(" — showing last known values", " — no values yet for this account")})
 
 
-def _store(data: dict) -> dict:
-    _CACHE.update(ts=time.time(), data=data)
+def _store(acct: str, data: dict) -> dict:
+    from . import claude_accounts
+    who = claude_accounts.current()
+    if acct and who["id"] == acct:        # the card names the account these numbers belong to
+        data = {**data, "account": who}
+    _CACHE.update(ts=time.time(), data=data, id=acct)
     return data

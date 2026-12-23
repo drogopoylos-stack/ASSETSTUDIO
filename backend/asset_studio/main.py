@@ -365,6 +365,12 @@ async def _startup():
         _cc.start_btw_sweeper()
     except Exception:
         pass
+    # Count once which project uses which connector (mcp_switches.py). Starts a thread.
+    try:
+        from . import mcp_switches
+        mcp_switches.start()
+    except Exception:
+        pass
     # Bring the idle GPU-memory reaper up NOW, not on the first job. It was reachable only through
     # the job queue's lazy import, so a Studio that started and sat idle never ran its startup
     # sweep — and that sweep is the only thing that reclaims a ComfyUI left loaded by the PREVIOUS

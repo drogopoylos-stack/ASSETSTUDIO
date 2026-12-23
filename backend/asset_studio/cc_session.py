@@ -33,7 +33,8 @@ from . import claude_auth
 from . import model_access
 from . import hook_events
 from . import web_tools
-from . import cache_guard
+from . import cache_guard, mcp_switches
+from . import agent_profiles, claude_accounts, side_question
 
 SESS_DIR = DATA_DIR / "sessions"
 SESS_DIR.mkdir(parents=True, exist_ok=True)
@@ -1185,7 +1186,7 @@ def agent_notes_catalog(cwd: str = "") -> dict:
         {"key": "cc_force_plan", "label": "Force plan mode", "group": "studio", "default": dflt("cc_force_plan", False),
          "tokens": size(_plan_note), "why": "Starts every conversation in plan mode. The plan note is sent while a session is in plan mode."},
         {"key": "cc_memory", "label": "Memory", "group": "studio", "default": dflt("cc_memory", True),
-         "tokens": size(_memory_off_note), "why": "Off adds a short note that memory is not available; on costs nothing here."},
+         "tokens": 0, "why": "Off uses the CLI's own switch (CLAUDE_CODE_DISABLE_AUTO_MEMORY): the memory index and its instructions leave every call, about 900 tokens on this PC. No note is sent."},
         {"key": "cc_forge", "label": "Forge", "group": "forge", "default": dflt("cc_forge", True),
          "tokens": size(_forge_note), "why": "Render asset code in a lit studio with numbers and a reference. Its own note: off, and the agent is never told it exists; the endpoint refuses too.",
          "needs": "a browser, and a page to build for"},
@@ -1592,6 +1593,56 @@ def _graphify_subagent_note(cwd: str = "") -> str:
     )
 
 
+_SE = re.compile(r"^\s*/se\b[ \t]*", re.I)
+
+
+def cwd_for_notes(project_id: str, path: str = "") -> str:
+    """The folder whose engine notes a /SE message gets, before the send has resolved it."""
+    if path and Path(path).is_dir():
+        return path
+    try:
+        return _resolve(project_id)[0] or ""
+    except Exception:
+        return ""
+
+
+def _engine_on_demand() -> bool:
+    return bool(settings.get("cc_engine_on_demand", True))
+
+
+def engine_on_demand_message(message: str, cwd: str) -> str:
+    """`/SE ...` -> the engine's notes, then the rest of the message. Any other message: unchanged.
+
+    The notes stay in that conversation's history, so one /SE is enough for a conversation."""
+    m = _SE.match(message or "")
+    if not m:
+        return message
+    rest = message[m.end():].strip()
+    notes = _engine_subagent_notes(cwd)
+    if not notes:
+        return rest or message
+    head = ("STUDIO ENGINE NOTES — the person typed /SE: use the Studio engine for this work. "
+            "Keep these notes for the rest of this conversation.\n\n")
+    return head + "\n\n".join(notes) + ("\n\n---\n\n" + rest if rest else "")
+
+
+def _agents_args(model: str, exe: str, notes: list) -> list[str]:
+    """--agents for a chat: studio-sonnet, plus one profile per model and effort (agent_profiles.py).
+
+    A failure in the profiles leaves exactly what a session had before they existed."""
+    notes.append(_SUBAGENT_ROUTING_NOTE)
+    if agent_profiles.enabled():
+        try:
+            defs = agent_profiles.build(model, exe)
+            if defs:
+                path = agent_profiles.profiles_file({**_STUDIO_SUBAGENTS, **defs})
+                notes.append(agent_profiles.routing_note(defs))
+                return ["--agents", str(path)]
+        except Exception:
+            pass
+    return ["--agents", json.dumps(_STUDIO_SUBAGENTS)]
+
+
 def _engine_subagent_notes(cwd: str = "") -> list:
     """The engine notes a subagent of this workspace could be given, in the order they are sent,
     each only when its own switch is on and the workspace can use it."""
@@ -1716,8 +1767,21 @@ def _browser_rule_note() -> str:
     )
 
 
+def with_memory(env: dict) -> dict:
+    """The Memory switch, applied to a CLI's environment, both ways.
+
+    OFF used to be a note ("memory is disabled, do not use it") while the CLI went on loading the
+    memory index and its instructions into every call. This is the CLI's own switch, so off now
+    means off. ON removes it: a backend started from inside a Claude chat inherits the variable."""
+    if settings.get("cc_memory", True):
+        env.pop("CLAUDE_CODE_DISABLE_AUTO_MEMORY", None)
+    else:
+        env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+    return env
+
+
 def _memory_off_note() -> str:
-    """Injected when cc_memory is OFF: don't read/use/update the persistent auto-memory."""
+    """The note memory OFF used to send. Kept for the record: with_memory() replaced it."""
     return (
         "PERSISTENT MEMORY IS DISABLED this session: do NOT read, rely on, or update the auto-memory "
         "(MEMORY.md / the memory directory). Treat it as off and don't save new memories."
@@ -2167,8 +2231,6 @@ def _claude_args(exe: str, message: str, session_id: Optional[str], model: str,
         notes.append(_graphify_note())
     if settings.get("cc_blender_kiln"):
         notes.append(_blender_kiln_note())
-    if not settings.get("cc_memory", True):
-        notes.append(_memory_off_note())
     win_note = _context_window_note(model, one_m)   # model carries [1m]; one_m is the conversation's
     if win_note:
         notes.append(win_note)
@@ -2239,6 +2301,8 @@ def _claude_stream_args(exe: str, session_id: Optional[str], model: str,
         args += ["--resume", session_id]
         if fork:
             args += ["--fork-session"]
+        if not mission.alt_prefix(project_id):
+            args += claude_accounts.resume_flags(exe)
     # Kimi engine: model selection travels via ANTHROPIC_MODEL in the spawn env (the CLI's
     # --model validates against Anthropic ids and would reject kimi-k3), so skip the flag.
     if model and model != "default" and not mission.alt_prefix(project_id):
@@ -2247,8 +2311,10 @@ def _claude_stream_args(exe: str, session_id: Optional[str], model: str,
         args += ["--permission-mode", permission_mode]
     notes: list[str] = []
     if not mission.alt_prefix(project_id):
-        args += ["--agents", json.dumps(_STUDIO_SUBAGENTS)]
-        notes.append(_SUBAGENT_ROUTING_NOTE)
+        args += _agents_args(model, exe, notes)
+    conn_note = mcp_switches.note()
+    if project_id and conn_note:
+        notes.append(conn_note)
     # Two conditions, and the second is the one that was missing: the note only exists when a
     # generator is actually switched on. Turning the tabs off used to hide the buttons while
     # still telling the agent the API was there.
@@ -2271,35 +2337,40 @@ def _claude_stream_args(exe: str, session_id: Optional[str], model: str,
         # project with no page to render — the two-line version still goes, because the danger
         # is not about reviewing art: it is about one process killing every browser on the box.
         notes.append(_browser_rule_note())
+    # ON DEMAND: the long engine notes stay out of the standing prompt. One line says the engine is
+    # there and which call returns the notes, so an agent that needs them still gets them by itself;
+    # a message that starts with /SE carries them at once (engine_on_demand_message).
+    on_demand = _engine_on_demand() and bool(_engine_subagent_notes(cwd))
+    if on_demand:
+        notes.append(_engine_pointer_note(cwd))
     # Independent of the review harness on purpose. They answer different questions — one shows
     # the picture, the other says why — and turning off the expensive one should not remove the
     # cheap one.
-    if _live_on(cwd):
+    if _live_on(cwd) and not on_demand:
         notes.append(_live_note(cwd))
     # The forge is a note of its own with its own switch: off means an agent is never told it exists.
-    if _forge_on(cwd):
+    if _forge_on(cwd) and not on_demand:
         notes.append(_forge_note())
     # The toolbox stands apart from the live link: it needs no browser, only asset code to write.
-    if _ops_on(cwd):
+    if _ops_on(cwd) and not on_demand:
         notes.append(_ops_note())
-    if _vertedit_on(cwd):
+    if _vertedit_on(cwd) and not on_demand:
         notes.append(_vertedit_note(cwd))
-    if _debugger_on(cwd):
+    if _debugger_on(cwd) and not on_demand:
         notes.append(_debugger_note(cwd))
-    if _animate_on(cwd):
+    if _animate_on(cwd) and not on_demand:
         notes.append(_animate_note(cwd))
-    if _navigate_on(cwd):
+    if _navigate_on(cwd) and not on_demand:
         notes.append(_navigate_note(cwd))
-    if _scene_on(cwd):
+    if _scene_on(cwd) and not on_demand:
         notes.append(_scene_note(cwd))
     if _new_game_on(cwd):
         notes.append(_new_game_note(cwd))
-    if _code_tools_on(cwd):
+    if _code_tools_on(cwd) and not on_demand:
         notes.append(_code_tools_note())
     if permission_mode == "plan":
         notes.append(_plan_note())
-    if not settings.get("cc_memory", True):
-        notes.append(_memory_off_note())
+    # Memory off: the CLI's own switch (with_memory), not a note.
     win_note = _context_window_note(model, one_m)   # model carries [1m]; one_m is the conversation's
     if win_note:
         notes.append(win_note)
@@ -2789,7 +2860,16 @@ def _answer_control_request(live: "_Live", ev: dict) -> bool:
         else:
             body = {"subtype": "error", "request_id": rid,
                     "error": f"Asset Studio does not handle {sub}"}
-        data = (json.dumps({"type": "control_response", "response": body}) + "\n").encode("utf-8")
+        return write_control(
+            live, (json.dumps({"type": "control_response", "response": body}) + "\n").encode("utf-8"))
+    except Exception:
+        return False
+
+
+def write_control(live: "_Live", data: bytes) -> bool:
+    """One control line to the session (an answer it waits for, an /ask question, its cancel). Not a
+    message: it starts no turn, so the busy state, the timer and the token count stay as they are."""
+    try:
         with live.lock:
             inbox = live.inbox
             if not inbox:
@@ -2842,7 +2922,13 @@ def _live_reader(live: "_Live") -> None:
             except Exception:
                 continue
             typ = ev.get("type")
-            if typ == "system" and ev.get("subtype") == "init":
+            if typ == "control_response":
+                side_question.on_event(ev)     # the answer to an /ask; it is not part of any turn
+            elif typ == "system" and ev.get("subtype") == "init":
+                try:
+                    mcp_switches.note_servers(ev.get("mcp_servers"))
+                except Exception:
+                    pass
                 sid = ev.get("session_id")
                 if sid:
                     live.session_id = sid
@@ -3348,6 +3434,53 @@ def sweep_keeper_mail() -> int:
     return gone
 
 
+def session_env(project_id: str, model: str = "default", one_m: Optional[bool] = None,
+                full_1m: bool = False) -> dict:
+    """The environment a Claude session of this project runs in, whoever starts it."""
+    # Private marker so adopt_orphans() can recognise OUR live streams (and never the user's IDE
+    # or hand-run `claude`) and reap ones left behind by a crashed/killed previous backend.
+    # --append-subagent-system-prompt is gated behind this flag in the CLI; without it the
+    # subagent instruction is silently ignored.
+    env = {**os.environ, "ASSET_STUDIO_CC": "1", "CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT": "1"}
+    # A forge build through the Studio's MCP tool can take minutes; the CLI's own tool timeout
+    # would cut it off first. Only when the MCP server is on, and never over the user's own value.
+    if _mcp_on() and "MCP_TOOL_TIMEOUT" not in env:
+        env["MCP_TOOL_TIMEOUT"] = "900000"
+    # WAIT FOR THE CONNECTORS BEFORE THE FIRST MESSAGE. A stream-json session does not wait by itself:
+    # on a restart it told the model that every connector tool was gone, and one step later that they
+    # were back, and both lists stay in the chat. A server that is not up in six seconds joins later.
+    env.setdefault("MCP_CONNECTION_NONBLOCKING", "0")
+    env.setdefault("MCP_CONNECT_TIMEOUT_MS", "6000")
+    # The phase tools (TaskCreate/TaskUpdate) ship to Haiku only by default — measured on 2.1.235,
+    # an Opus 5 or Sonnet 5 session is handed no phase tool of any kind, which is why the Phases
+    # panel sat empty on every workspace. This flag restores them for every model (verified: opus
+    # goes 29 tools -> 33 with TaskCreate present). Off by settings.cc_phases, same switch as the
+    # note, so one toggle governs the whole feature.
+    if settings.get("cc_phases", True):
+        env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
+    # The agent's own Bash inherits this, so a `gemini -p` it launches as a subagent (shown by
+    # cli_agents) has the Studio's Gemini key and does not stop at "Please set an Auth method".
+    env.update(_gemini_env())
+    alt = mission.alt_prefix(project_id)
+    if alt:
+        env.update(_alt_env(alt, model))
+    else:
+        env.update(_claude_context_env(one_m))
+        # Where auto-compaction starts (CLI 2.1.322: CLAUDE_CODE_AUTO_COMPACT_WINDOW, clamped by
+        # the CLI to the model's window). Not in the signature on purpose: it changes no prompt
+        # text, so it rides the next natural start instead of forcing one.
+        # NOT for a conversation started with an explicit "1M context" (`full_1m`): the cap is the
+        # economy default, and applying it there made the 1M the user asked for unreachable — it
+        # compacted at 400k like any other chat (mission.remember_full_window).
+        try:
+            win = 0 if full_1m else int(settings.get("cc_compact_window") or 0)
+        except (TypeError, ValueError):
+            win = 0
+        if win > 0 and "CLAUDE_CODE_AUTO_COMPACT_WINDOW" not in os.environ:
+            env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(max(50_000, win))
+    return with_memory(env)
+
+
 def _spawn_live(project_id: str, args: list[str], cwd: str, sig: tuple,
                 one_m: Optional[bool] = None, full_1m: bool = False) -> "_Live":
     # A /btw note still pending from the OLD process must survive the respawn (it used to be
@@ -3363,42 +3496,7 @@ def _spawn_live(project_id: str, args: list[str], cwd: str, sig: tuple,
         # down to a session that is meant to outlive it.
         flags = (subprocess.CREATE_NO_WINDOW |            # type: ignore[attr-defined]
                  subprocess.CREATE_NEW_PROCESS_GROUP)      # type: ignore[attr-defined]
-    # Private marker so adopt_orphans() can recognise OUR live streams (and never the user's IDE
-    # or hand-run `claude`) and reap ones left behind by a crashed/killed previous backend.
-    # --append-subagent-system-prompt is gated behind this flag in the CLI; without it the
-    # subagent instruction is silently ignored.
-    env = {**os.environ, "ASSET_STUDIO_CC": "1", "CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT": "1"}
-    # A forge build through the Studio's MCP tool can take minutes; the CLI's own tool timeout
-    # would cut it off first. Only when the MCP server is on, and never over the user's own value.
-    if _mcp_on() and "MCP_TOOL_TIMEOUT" not in env:
-        env["MCP_TOOL_TIMEOUT"] = "900000"
-    # The phase tools (TaskCreate/TaskUpdate) ship to Haiku only by default — measured on 2.1.235,
-    # an Opus 5 or Sonnet 5 session is handed no phase tool of any kind, which is why the Phases
-    # panel sat empty on every workspace. This flag restores them for every model (verified: opus
-    # goes 29 tools -> 33 with TaskCreate present). Off by settings.cc_phases, same switch as the
-    # note, so one toggle governs the whole feature.
-    if settings.get("cc_phases", True):
-        env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
-    # The agent's own Bash inherits this, so a `gemini -p` it launches as a subagent (shown by
-    # cli_agents) has the Studio's Gemini key and does not stop at "Please set an Auth method".
-    env.update(_gemini_env())
-    alt = mission.alt_prefix(project_id)
-    if alt:
-        env.update(_alt_env(alt, str(sig[2]) if len(sig) > 2 else "default"))
-    else:
-        env.update(_claude_context_env(one_m))
-        # Where auto-compaction starts (CLI 2.1.322: CLAUDE_CODE_AUTO_COMPACT_WINDOW, clamped by
-        # the CLI to the model's window). Not in the signature on purpose: it changes no prompt
-        # text, so it rides the next natural start instead of forcing one.
-        # NOT for a conversation started with an explicit "1M context" (`full_1m`): the cap is the
-        # economy default, and applying it there made the 1M the user asked for unreachable — it
-        # compacted at 400k like any other chat (mission.remember_full_window).
-        try:
-            win = 0 if full_1m else int(settings.get("cc_compact_window") or 0)
-        except (TypeError, ValueError):
-            win = 0
-        if win > 0 and "CLAUDE_CODE_AUTO_COMPACT_WINDOW" not in os.environ:
-            env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(max(50_000, win))
+    env = session_env(project_id, str(sig[2]) if len(sig) > 2 else "default", one_m, full_1m)
     # stdout goes to the LOG, not a pipe. A pipe dies with this process and takes the session
     # with it; a file does not, so the session survives a restart or a crash and the next backend
     # picks the tail up where this one stopped.
@@ -3810,7 +3908,8 @@ def _start_reaper() -> None:
                         _cache_guard_tick(live, now)
                     except Exception:
                         pass
-                idle = (not _stream_busy(live)) and (now - live.last_write) > _IDLE_TIMEOUT
+                idle = ((not _stream_busy(live)) and (now - live.last_write) > _IDLE_TIMEOUT
+                        and not side_question.busy(pid))
                 if dead or idle:
                     # A Workflow/subagent fan-out keeps running after the chat turn ends and never
                     # touches the stream — reaping the "idle" process would kill the whole workflow
@@ -4278,6 +4377,10 @@ def _btw_settings_file(project_id: str) -> Path:
             cfg["bashOutputMaxChars"] = n
     except Exception:
         pass
+    try:
+        cfg.update(mcp_switches.session_settings(project_id))    # connectors this project does not use
+    except Exception:
+        pass
     sf = _BTW_DIR / f"{project_id}.settings.json"
     sf.write_text(json.dumps(cfg), encoding="utf-8")
     return sf
@@ -4502,7 +4605,10 @@ def _send_streaming(project_id: str, message: str, cwd: str, model: str,
                 # ...and so does every switch that adds or removes a note. The 1M slot is passed
                 # the CONVERSATION's window, not the global switch, so moving the switch cannot
                 # respawn a live chat (D6).
-                _note_sig(one_m))
+                _note_sig(one_m),
+                # The user's OWN connector switches for this project. Not the defaults: those are
+                # counted in the background once, and must not restart a chat nobody touched.
+                mcp_switches.chosen_signature(project_id))
     # /compact INTERRUPTS THE TURN, AND A BACKGROUND AGENT DOES NOT SURVIVE THAT.
     #
     # Compaction is not a quiet bookkeeping step: the CLI stops what it is doing to make room.
@@ -4551,6 +4657,10 @@ def _send_streaming(project_id: str, message: str, cwd: str, model: str,
         if live is not None and (not live.alive or live.proc.poll() is not None):
             _live.pop(project_id, None)
             live = None
+        # A session from before the connector switches has a shorter signature. It is the same session,
+        # so it takes the new last field as it is: an update of the Studio restarts nobody.
+        if live is not None and live.sig and len(live.sig) == len(want_sig) - 1:
+            live.sig = tuple(live.sig) + want_sig[-1:]
         if steer and (live is None or not _stream_busy(live)):
             return {"ok": False, "error": "The turn has finished. Use Send to start another turn."}
         # WHY the process is being replaced, so the send can say so. A SIG change re-sends the whole
@@ -4561,9 +4671,16 @@ def _send_streaming(project_id: str, message: str, cwd: str, model: str,
         sig_changed = bool(live is not None and live.sig != want_sig)
         if sig_changed:
             # Which setting, by name: a respawn costs a cache miss, so it must be traceable.
-            names = ("exe", "cwd", "model", "mode", "fork", "effort", "autolearn", "style", "fast", "notes")
+            names = ("exe", "cwd", "model", "mode", "fork", "effort", "autolearn", "style", "fast", "notes", "connectors")
             diff = [n for i, n in enumerate(names) if i >= len(live.sig or ()) or live.sig[i] != want_sig[i]]
             print("[respawn] %s: settings changed: %s" % (project_id, ", ".join(diff) or "length"), flush=True)
+        # A connector switch is a thing the person just did for THIS message, so it waits only for an
+        # agent that still owes a result (or wrote in the last minute), not for one that finished
+        # some minutes ago. Every other settings change keeps the generous question.
+        held = bool(sig_changed) and (_stream_busy(live) or (
+            (_has_recent_agent_activity(project_id, 60.0) or bool(_owed_background(project_id)))
+            if diff == ["connectors"] else
+            (_has_recent_agent_activity(project_id) or bool(_open_background(project_id)))))
         need_new = (
             live is None
             or new_session
@@ -4576,9 +4693,7 @@ def _send_streaming(project_id: str, message: str, cwd: str, model: str,
             # last of those is the one that bit: switching the chat model killed the process that
             # hosted two background agents. The new model simply applies on the next send once
             # they finish; the change is deferred, not lost.
-            or (sig_changed and not _stream_busy(live)
-                and not _has_recent_agent_activity(project_id)
-                and not _open_background(project_id))
+            or (sig_changed and not held)
         )
         # D7: ASK BEFORE AN EXPENSIVE RESPAWN. Only for a sig-driven restart of an existing, idle
         # conversation, and only when the caller can actually be asked: `confirm_respawn` is None
@@ -4723,6 +4838,8 @@ def _send_streaming(project_id: str, message: str, cwd: str, model: str,
         # "settings" means the context was re-sent because a setting changed the request prefix —
         # the one respawn the user can actually avoid, and the one nothing used to mention.
         "respawn_reason": ("settings" if (spawned and sig_changed) else ""),
+        # changes that wait, because this conversation is busy or its background agents still work
+        "settings_waiting": (diff if (sig_changed and not spawned) else []),
     }
 
 
@@ -4960,6 +5077,9 @@ def send(
     # off here, so no engine reads it as a command of its own.
     from . import model_cmd
     message, _ = model_cmd.apply(message)
+    # /SE: the engine's long notes, in the one message that asks for them.
+    if _SE.match(message or ""):
+        message = engine_on_demand_message(message, cwd_for_notes(project_id, path))
     if steer:
         if agent not in ("claude", "codex"):
             return {"ok": False, "error": "Steer is available for Claude and Codex.", "agent": agent}
@@ -5196,7 +5316,8 @@ def send(
             args, cwd=cwd, stdout=logf, stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL, creationflags=flags,
             # same gate as the streaming path, or the subagent instruction is dropped here
-            env={**os.environ, "CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT": "1",
+            env={**(with_memory(dict(os.environ)) if agent == "claude" else os.environ),
+                 "CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT": "1",
                  **(_claude_context_env(one_m) if agent == "claude" else {}),
                  **(_gemini_env() if agent == "gemini" else {}),
                  **({"CLAUDE_CODE_ENABLE_TODO_TOOLS": "1"} if settings.get("cc_phases", True) else {})},
@@ -5305,6 +5426,19 @@ def _tui_args(stream_args: list[str]) -> list[str]:
         if a in _HEADLESS_FLAGS:
             continue
         out.append(a)
+    # --agents reads a FILE only in print mode. In the terminal the same object goes inline, and the
+    # line is fitted again. If it still cannot fit, the terminal gets studio-sonnet only.
+    if "--agents" in out:
+        i = out.index("--agents") + 1
+        if i < len(out) and not out[i].lstrip().startswith("{"):
+            try:
+                obj = json.loads(Path(out[i]).read_text(encoding="utf-8"))
+                out[i] = json.dumps(obj, separators=(",", ":"))
+                out = _fit_command_line(out)
+            except (OSError, ValueError):
+                out[i] = json.dumps(_STUDIO_SUBAGENTS)
+            if os.name == "nt" and _cmdline_len(out) > _CMDLINE_MAX:
+                out[out.index("--agents") + 1] = json.dumps(_STUDIO_SUBAGENTS)
     return out
 
 
@@ -5398,6 +5532,7 @@ def become_terminal(project_id: str, cols: int = 100, rows: int = 30, model: str
     # Phases panel needs the second, or the terminal is TOLD about a panel it has no tool to fill.
     env["CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT"] = "1"
     env.update(_claude_context_env(_term_1m))
+    with_memory(env)
     if settings.get("cc_phases", True):
         env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
     # Deliberately NOT ASSET_STUDIO_CC=1: that marker means "a Studio live-stream process", and

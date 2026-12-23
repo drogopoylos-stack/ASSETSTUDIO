@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from .. import cc_session, mission, usage
+from .. import side_question
 
 router = APIRouter(prefix="/api/mission", tags=["mission"])
 
@@ -307,6 +308,39 @@ def get_mode(project_id: str, agent: str = "claude"):
 def put_mode(project_id: str, body: ModeBody):
     from .. import session_modes
     return {"ok": session_modes.put(project_id, body.agent, body.mode)}
+
+
+class AskBody(BaseModel):
+    question: str
+    id: str = ""                 # made by the window, so it can cancel a question it still waits for
+    agent: str = "claude"
+    model: str = "default"
+    effort: str = "default"
+    permission_mode: str = "default"
+    session: str = ""
+    path: str = ""
+
+
+@router.post("/projects/{project_id}/ask")
+def ask_ask(project_id: str, body: AskBody):
+    """/ask: one question on the side. Answers when the answer is there; the main turn goes on."""
+    return side_question.ask(project_id, body.question, body.id, body.agent, body.model, body.effort,
+                             body.permission_mode, body.session, body.path)
+
+
+@router.get("/projects/{project_id}/ask")
+def ask_earlier(project_id: str, agent: str = "claude", session: str = ""):
+    return side_question.earlier(project_id, agent, session)
+
+
+@router.delete("/projects/{project_id}/ask")
+def ask_clear(project_id: str, agent: str = "claude", session: str = ""):
+    return side_question.clear(project_id, agent, session)
+
+
+@router.post("/ask/{qid}/cancel")
+def ask_cancel(qid: str):
+    return side_question.cancel(qid)
 
 
 @router.get("/attention")

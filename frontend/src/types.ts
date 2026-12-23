@@ -695,6 +695,35 @@ export interface UsageLimit {
   resets_at?: string;
 }
 
+export interface ClaudeAccount {
+  id: string;
+  name: string;          // the email
+  workspace: string;     // the organisation
+  plan: string;
+  active: boolean;
+  expired: boolean;      // its saved login is too old to use: sign in again
+  /** what its meters last showed; buckets that have reset since are left out */
+  usage: { windows: UsageWindow[]; limits: UsageLimit[]; at: number } | null;
+}
+export interface ClaudeAccounts {
+  ok: boolean;
+  error?: string;
+  accounts?: ClaudeAccount[];
+  /** chats that still have their prompt cache; a switch loses it, so each is sent in full once */
+  warm?: { chats: number; tokens: number };
+  /** folders where Claude works now; a switch waits for them */
+  busy?: string[] | boolean;
+  login?: { pending: boolean; success?: boolean; error?: string; email?: string; same?: boolean };
+}
+
+export interface McpServerRow {
+  name: string; on: boolean;
+  source?: "claudeai" | "pc" | "studio";
+  /** what the last check found; absent until there was one */
+  status?: string; error?: string; tools?: string[];
+}
+export interface McpServers { ok: boolean; error?: string; servers: McpServerRow[]; built_in?: McpServerRow[]; checked_at?: number }
+
 /** One row of the Plan usage account picker (GET /api/mission/usage/accounts). */
 export interface UsageAccount {
   id: string;

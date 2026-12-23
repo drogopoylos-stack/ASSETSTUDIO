@@ -21,6 +21,7 @@ import {
   FolderOpen,
   FolderPlus,
   FolderTree,
+  Gamepad2 as ReviewIcon,
   Globe,
   GripVertical,
   History,
@@ -66,6 +67,7 @@ const CodeEditor = lazy(() => import("../components/CodeEditor").then((m) => ({ 
 const lastTree = new Map<string, TreeEntry[]>();
 const LAST_TREE_KEEP = 8;
 const ModelViewer = lazy(() => import("../components/ModelViewer"));
+const GameReview = lazy(() => import("../components/GameReview"));
 const AgentTerminal = lazy(() => import("../components/AgentTerminal"));
 
 /** A quiet placeholder while one of those arrives — a spinner here would read as "something is
@@ -306,6 +308,15 @@ export default function Workspace() {
   const feedId = feedOf(activeRoot, focusedChatPane);
   // The Inspect button is hidden rather than left to fail: the endpoint behind it refuses when
   // the switch is off, and a button whose only answer is a refusal is worse than no button.
+  const reviewEnabled = useSetting("game_dashboard",true);
+  const [reviewRoot, setReviewRoot] = useState<WorkspaceRoot|null>(null);
+  const [reviewWide,setReviewWide] = useState(false);
+  const [reviewWidth,setReviewWidth] = useState(()=>Number(localStorage.getItem("game-review-width"))||Math.round(window.innerWidth*.46));
+  function resizeReview(width:number){
+    const value=Math.round(Math.max(340,Math.min(window.innerWidth-380,width)));
+    setReviewWidth(value);
+    localStorage.setItem("game-review-width",String(value));
+  }
   const pickOn = useSetting("live_pick", true);
   // The bottom bar is global and the subagents are not, so tell it which project is in front.
   const setActiveProject = useStore((st) => st.setActiveProject);
@@ -1794,6 +1805,8 @@ ${text.trim()}`;
             {rid && <span data-opt="1" className="min-w-0 flex"><WorkingPulse projectId={feed} capsule={!cli} className="ml-0.5" /></span>}
           </div>
           <div className="flex items-center shrink-0 pl-1 gap-1.5">
+            {root && reviewEnabled && <button title="Game review" aria-label="Game review" className={cls("p-1 rounded hover:bg-panel2",reviewRoot?.path===root.path?"text-brand":"text-muted")}
+              onClick={()=>{setReviewWide(false);setReviewRoot(reviewRoot?.path===root.path?null:root)}}><ReviewIcon size={16}/></button>}
             {/* The localhost and branch chips sit on the right, beside the context ring: the left
                 group is the one that is squeezed, and these two are buttons you reach for. */}
             {root && (
@@ -2725,6 +2738,37 @@ click to switch workspace` : "choose a workspace"}>
             : pane.kind === "agent"
             ? agentPane(pane, isMax, toggleMax)
             : filePane(pane, isMax, toggleMax)} />
+        {reviewEnabled && reviewRoot && <aside aria-label="Game review panel"
+          className={reviewWide?"absolute inset-0 z-40 bg-panel":"relative shrink-0 bg-panel max-[850px]:absolute max-[850px]:inset-0 max-[850px]:z-40"}
+          style={reviewWide?{}:{width:"min("+reviewWidth+"px, max(340px, 100% - 336px))"}}
+          >
+          {!reviewWide && <div role="separator" aria-orientation="vertical" aria-label="Resize game review" tabIndex={0}
+            className="absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize touch-none group max-[850px]:hidden"
+            onDoubleClick={()=>resizeReview(innerWidth*.46)}
+            onKeyDown={e=>{if(["ArrowLeft","ArrowRight"].includes(e.key))resizeReview(reviewWidth+(e.key==="ArrowLeft"?32:-32))}}
+            onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId)}}
+            onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))resizeReview(e.currentTarget.parentElement!.getBoundingClientRect().right-e.clientX)}}>
+            <div className="m-auto h-full w-px bg-line group-hover:bg-brand group-active:bg-brand"/>
+            <span className="absolute left-[2px] top-1/2 w-1 h-9 rounded bg-brand"/>
+          </div>}
+          <Suspense fallback={<div className="p-4 text-muted">Loading review…</div>}>
+            <GameReview key={reviewRoot.path} root={reviewRoot} roots={roots} changeRoot={setReviewRoot} wide={reviewWide} expand={()=>setReviewWide(v=>!v)} close={()=>setReviewRoot(null)}
+              providers={workspaceAgents.filter(a=>a.streams||a.custom||["claude","codex"].includes(a.id))}
+              onDraft={(text, agent) => {
+                const r = reviewRoot;
+                // a pane that already has this engine on this project; else the pane of the project, or the first chat
+                const mine = chatPanes.filter((p) => rootOf(p)?.id === r.id);
+                const pane = (agent && mine.find((p) => engineKey(agentOf(r.id, p.id)) === engineKey(agent))) || (mine[0] || chatPanes[0]);
+                if (!pane) return;
+                if (agent && engineKey(agentOf(r.id, pane.id)) !== engineKey(agent) || rootOf(pane)?.id !== r.id)
+                  placeChat(pane.id, r, agent || agentOf(r.id, pane.id));
+                else { setFocusPane(pane.id); setActiveRoot(r); if (maxPane) setMaxPane(pane.id); }
+                setReviewWide(false);
+                if(innerWidth<=850)setReviewRoot(null);
+                useStore.getState().insertIntoComposer(r.id,text);
+              }}/>
+          </Suspense>
+        </aside>}
       </div>
     </div>
   );

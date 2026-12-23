@@ -396,3 +396,79 @@ def new_game_defaults(beside: str = Query("")):
     """What the New game dialog starts from: folder, engine, install, and whether npm is here."""
     from .. import game_scaffold
     return _guard(game_scaffold.defaults, beside)
+
+
+_THUMB_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+
+
+def _thumb(rp: Path, w: int) -> Path | None:
+    """A small JPEG of a raster image, made once and kept by path + size + mtime + width.
+
+    The chat shows every picture as a 176 px preview, but /raw sent the whole file: a 1920x1080
+    agent screenshot is 1.8 MB, and a chat with twenty of them made the browser fetch and decode
+    36 MB before the previews appeared. The preview is now ~30 KB. None = serve the original."""
+    if rp.suffix.lower() not in _THUMB_EXT:
+        return None
+    try:
+        import hashlib
+        from ..config import DATA_DIR
+        st = rp.stat()
+        if st.st_size < 96 * 1024:
+            return None                      # already small: the original is the cheapest answer
+        key = hashlib.sha1(f"{rp}|{st.st_size}|{st.st_mtime_ns}|{w}".encode("utf-8", "ignore")).hexdigest()[:24]
+        out = DATA_DIR / "cache" / "thumbs" / f"{key}.jpg"
+        if out.exists():
+            return out
+        from PIL import Image
+        with Image.open(rp) as im:
+            im.seek(0)
+            im.thumbnail((w, w * 4))
+            if im.mode not in ("RGB", "L"):
+                bg = Image.new("RGB", im.size, (24, 24, 27))
+                rgba = im.convert("RGBA")
+                bg.paste(rgba, mask=rgba.split()[-1])
+                im = bg
+            out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(".tmp")
+            im.save(tmp, "JPEG", quality=82, optimize=True)
+            os.replace(tmp, out)
+        return out
+    except Exception:
+        return None
+
+
+@router.get("/generated")
+def generated_gallery():
+    from ..image_gallery import gallery
+    return gallery()
+
+
+@router.get("/generated/{uid}")
+def generated_image(uid: str, thumbnail: bool = False):
+    from ..image_gallery import image_path
+    path = _guard(image_path, uid)
+    if thumbnail:
+        path = _thumb(path, 480) or path
+    return FileResponse(path)
+
+
+class AssetDecision(BaseModel):
+    path: str
+    manual: bool | None = None
+    file: str | None = None
+    version: str | None = None
+    decision: str | None = None
+    provider: str | None = None
+
+
+@router.get("/game-assets")
+def game_assets(path: str):
+    from .. import game_review
+    return _guard(game_review.inventory, _guard(workspace._check_browse, path), True)
+
+
+@router.put("/game-assets")
+def review_asset(body: AssetDecision):
+    from .. import game_review
+    return _guard(game_review.decide, _guard(workspace._check_browse, body.path),
+                  body.manual, body.file, body.version, body.decision, body.provider)

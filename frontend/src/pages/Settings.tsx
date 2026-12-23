@@ -32,6 +32,7 @@ import { SkillsBrowser, SkillsTransfer, useSkills } from "../components/SkillsBr
 import { settingSlug } from "../components/ui";
 import { FEED_DETAILS, detailSummary } from "../components/feedDetail";
 import AgentTerminal from "../components/AgentTerminal";
+import { ClaudeAccountsCard } from "../components/ClaudeAccounts";
 import { CodexAccountCard } from "../components/CodexPanel";
 import { LookSwitcher } from "../components/LookSwitcher";
 import { BarEditorBody } from "../components/StatusBar";
@@ -2116,7 +2117,7 @@ const FIND: Find[] = [
   { label: "Free RAM floor", pane: "cost", also: "memory freeze page file out of memory oom local min_free_ram_gb", what: "A local job is refused when free system memory is below this." },
   { label: "Free disk floor", pane: "cost", also: "space full min_free_gb storage", what: "Every generation is refused when free disk space is below this." },
   { label: "One local job at a time", pane: "cost", also: "serialize gpu queue concurrency offload comfyui vram", what: "Local jobs run one at a time so two do not share the one card." },
-  { label: "Coding agents", pane: "agents", also: "codex gemini cursor terminal cli", what: "Somebody else's CLI, in a box of its own." },
+  { label: "Coding agents", pane: "agents", also: "claude account switch codex gemini cursor terminal cli", what: "Somebody else's CLI, in a box of its own." },
 ];
 
 /**
@@ -2185,7 +2186,7 @@ const PANES: { id: string; label: string; icon: React.ReactNode; render: () => R
   // this one launches somebody else's program, in their interface, in a box of its own.
   {
     id: "agents", label: "Coding agents", icon: <SquareTerminal size={14} />,
-    render: () => <><CodexAccountCard /><AgentTerminal /></>,
+    render: () => <><ClaudeAccountsCard /><CodexAccountCard /><AgentTerminal /></>,
   },
 ];
 

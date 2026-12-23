@@ -1,5 +1,7 @@
 import { Suspense, lazy, useEffect } from "react";
 import ClaudeLoginModal from "./components/ClaudeLoginModal";
+import SideOverlay from "./components/SideOverlay";
+import { ConnectorsHost } from "./components/ConnectorsPanel";
 import StatusBar from "./components/StatusBar";
 import Toasts from "./components/Toasts";
 import TopNav from "./components/TopNav";
@@ -115,6 +117,8 @@ function MainApp() {
       <UpdateBanner />
       <Toasts />
       <ClaudeLoginModal />
+      <SideOverlay />
+      <ConnectorsHost />
     </div>
   );
 }

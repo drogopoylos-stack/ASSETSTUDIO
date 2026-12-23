@@ -233,7 +233,9 @@ try:
     # 3) The sig/model-change respawn defers while an agent is open — the clause is guarded.
     src2 = _inspect.getsource(cc._send_streaming)
     check("the sig-change respawn is gated on the guard",
-          "not _open_background(project_id)" in src2)
+          "or bool(_open_background(project_id))" in src2 and "sig_changed and not held" in src2)
+    check("a connector switch still waits for an agent that owes a result",
+          "bool(_owed_background(project_id))" in src2 and 'diff == ["connectors"]' in src2)
 
     # 4) Edit-rewind refuses rather than restarting the session under a live agent.
     src3 = _inspect.getsource(cc.rewind)

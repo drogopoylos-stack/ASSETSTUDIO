@@ -249,6 +249,19 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "cc_autolearn": False,
     # inject the persistent auto-memory (MEMORY.md) on sends; OFF = tell Claude not to read/use/update it.
     "cc_memory": True,
+    # ENGINE NOTES ONLY WHEN NEEDED. On: the long engine notes (live link, forge, scene tools) leave
+    # the standing prompt. One line stays, with the call that returns them, so an agent that needs
+    # the engine reads them itself; a message that starts with /SE carries them at once.
+    "cc_engine_on_demand": True,
+    # The user's own connector switches: {project id: [server name]}. Without one, a connector is off
+    # in a project whose chats never used it (mcp_switches.py).
+    "cc_mcp_off": {},
+    "cc_mcp_on": {},
+    # A subagent type per model and effort, so "send an Opus 5.6 agent at xhigh" launches exactly that
+    # (agent_profiles.py).
+    "cc_agent_profiles": True,
+    # The Game Review panel of a workspace (game_review.py). Reads files; costs no tokens.
+    "game_dashboard": True,
     # Fast mode: Claude Opus with faster output (it does NOT drop to a smaller model). Applies to
     # the Opus models only — Fable/Sonnet/Haiku ignore it. Headless sessions must opt in, so the
     # Studio writes the opt-in into the per-session settings file it already passes.

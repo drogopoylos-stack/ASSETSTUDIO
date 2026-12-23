@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
+from pydantic import BaseModel
 
-from .. import claude_auth
+from .. import claude_accounts, claude_auth
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -30,3 +31,38 @@ def claude_recheck():
 def claude_limits():
     """Live usage-limit buckets (5h session / weekly / per-model e.g. Fable) — for the top bar."""
     return claude_auth.usage_limits()
+
+
+# --- several accounts (claude_accounts.py). Plain `def`: each may run the CLI or touch the keychain,
+# so they belong on the worker threads, never on the event loop.
+class AccountBody(BaseModel):
+    account: str
+
+
+@router.get("/claude/accounts")
+def claude_account_list():
+    """Every account saved on this PC, which one is in use, and the sign-in in progress if any."""
+    return claude_accounts.listing()
+
+
+@router.post("/claude/accounts/switch")
+def claude_account_switch(body: AccountBody):
+    """Use another saved account, in every workspace. Refused while Claude works."""
+    return claude_accounts.switch(body.account)
+
+
+@router.post("/claude/accounts/add")
+def claude_account_add():
+    """Sign in to one more account in the browser. The one in use stays in use."""
+    return claude_accounts.add()
+
+
+@router.post("/claude/accounts/add/cancel")
+def claude_account_add_cancel():
+    return claude_accounts.cancel_add()
+
+
+@router.post("/claude/accounts/forget")
+def claude_account_forget(body: AccountBody):
+    """Remove a saved login from this PC. The account itself is not changed."""
+    return claude_accounts.forget(body.account)

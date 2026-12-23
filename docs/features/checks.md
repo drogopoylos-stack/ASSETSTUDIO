@@ -91,7 +91,7 @@ icon, the top bar of tabs, the status bar and the Dashboard.
 
 ## Chat with Claude Code agents
 parts: mission, auth, autolearn, voice, plans, page:mission, page:plans
-modules: cc_session, session_keeper, live_notes, btw_hook, session_hook, hook_events, checkpoints, scheduled, output_styles, model_access, turns, spend
+modules: cc_session, session_keeper, live_notes, side_question, mcp_switches, agent_profiles, claude_accounts, game_review, review_sources, image_gallery, btw_hook, session_hook, hook_events, checkpoints, scheduled, output_styles, model_access, turns, spend
 
 **What it is.** The chat box drives a real Claude Code session in the project folder: one
 `stream-json` process for each project. Mission Control is one view of every Claude Code
@@ -106,6 +106,11 @@ project on the machine.
   weekly buckets (`GET /api/auth/claude/limits`).
 - Each turn records its cost and its tokens (`GET /api/mission/spend`).
 - A `/btw` note written during a turn arrives in that turn (the session hook delivers it).
+- A `/ask` question during a turn gets its answer in a popup, and the turn goes on without it.
+- `/mcp` lists the connectors of the project. A switch counts from the next message of that chat.
+- `/SE` gives the engine notes to a conversation. Without it the prompt holds only a pointer.
+- A saved Claude account can be chosen while no Claude session works.
+- Game review shows the models, pictures, sounds and videos of a project and keeps each decision.
 - A checkpoint is made before each turn. It shows the diff and can restore the folder.
 - A scheduled message is sent at its time (`GET /api/mission/scheduled`).
 - Editing a past prompt rewinds the conversation to that point.

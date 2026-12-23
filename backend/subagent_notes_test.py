@@ -52,7 +52,7 @@ CWD = str(Path(__file__).resolve().parents[1])     # the Studio folder: it has p
 real = cc_session.settings
 try:
     # The engine on, as on this PC; the two cases differ only in the new switch.
-    base = dict(cc_live=True, cc_forge=True, cc_scene_edit=True)
+    base = dict(cc_live=True, cc_forge=True, cc_scene_edit=True, cc_engine_on_demand=False)
     engine = cc_session._engine_subagent_notes(CWD)
     if not engine:
         print("SKIP: no engine notes here (no browser, or the engine switches are off on this PC)")
@@ -68,6 +68,15 @@ try:
               len(pointer) < 600 and sum(map(len, engine)) > 5 * len(pointer), len(pointer))
         main_notes = next((args[i + 1] for i, a in enumerate(args) if a == "--append-system-prompt"), "")
         check("the MAIN session still gets its full notes", any(n[:40] in main_notes for n in engine))
+        # The default: the main session gets the pointer too, and /SE carries the notes.
+        cc_session.settings = Over(real, cc_engine_subagents=False, **{**base, "cc_engine_on_demand": True})
+        args = cc_session._claude_stream_args("claude", None, "claude-opus-5-5", "default", False, "high", "", CWD)
+        main_notes = next((args[i + 1] for i, a in enumerate(args) if a == "--append-system-prompt"), "")
+        check("on demand: the MAIN session gets the pointer", "STUDIO ENGINE:" in main_notes)
+        check("on demand: ...and none of the notes", all(n[:40] not in main_notes for n in engine))
+        said = cc_session.engine_on_demand_message("/SE build a rock", CWD)
+        check("/SE carries every note and keeps the request",
+              all(n[:40] in said for n in engine) and said.endswith("build a rock"))
 
         cc_session.settings = Over(real, cc_engine_subagents=True, **base)
         sp2 = sub_prompt(cc_session._claude_stream_args("claude", None, "claude-opus-5-5", "default", False, "high", "", CWD))
