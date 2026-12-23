@@ -38,6 +38,18 @@ check("the newest Opus comes first", M.index("claude-opus-5-5") < M.index("claud
 check("no duplicate ids", len(M) == len(set(M)), M)
 
 print()
+print("Opus 5.6 (released 2026-12-21) comes first and is priced like Opus 5.5")
+check("Opus 5.6 is on the list", "claude-opus-5-6" in M)
+check("it comes before Opus 5.5", M.index("claude-opus-5-6") < M.index("claude-opus-5-5"), M)
+check("its tier is not the Opus 5 prefix tier", pricing.tier_for("claude-opus-5-6") == "tier_4_20_cr020", pricing.tier_for("claude-opus-5-6"))
+check("the [1m] suffix and a date do not change it",
+      pricing.tier_for("claude-opus-5-6[1m]") == "tier_4_20_cr020" and pricing.tier_for("claude-opus-5-6-20261221") == "tier_4_20_cr020")
+check("a million of each line costs $29.20 like 5.5", abs(pricing.cost("claude-opus-5-6", {"input": 1_000_000, "output": 1_000_000, "cache_read": 1_000_000, "cache_write": 1_000_000}) - 29.2) < 1e-9)
+check("Sonnet 5.6 has the Sonnet 5.5 card", pricing.tier_for("claude-sonnet-5-6") == "tier_2_10_cr010", pricing.tier_for("claude-sonnet-5-6"))
+want56 = "claude-opus-5-6[1m]" if bool(cc_session.settings.get("cc_1m", True)) else "claude-opus-5-6"
+check("the 1M suffix reaches it", cc_session._apply_1m("claude-opus-5-6") == want56, cc_session._apply_1m("claude-opus-5-6"))
+
+print()
 print("The rate card is the CLI's own")
 check("its own tier", pricing.tier_for("claude-opus-5-5") == "tier_4_20_cr020", pricing.tier_for("claude-opus-5-5"))
 check("the [1m] suffix does not change it", pricing.tier_for("claude-opus-5-5[1m]") == "tier_4_20_cr020")

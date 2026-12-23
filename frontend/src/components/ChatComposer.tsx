@@ -56,7 +56,9 @@ import { CODEX_ACCESS, CodexSettings, CodexSignIn, codexEffortRows, codexModeOf,
 // Fable 5.2 (released 2026-11-09) is in the catalog of CLI 2.1.322: 1M native, June 2026 cutoff,
 // default effort high, $8/$40 per million with cache reads at $0.20 — cheaper than Fable 5.1's
 // $10/$50 and $0.25. Fable 5.1 stays on the list beside it.
-const MODELS: [string, string][] = [["default", "Default"], ["claude-opus-5-5", "Opus 5.5"], ["claude-opus-5", "Opus 5"], ["claude-opus-4-8", "Opus 4.8"], ["opus", "Opus (auto)"], ["claude-fable-5-2", "Fable 5.2"], ["claude-fable-5-1", "Fable 5.1"], ["claude-fable-5", "Fable 5"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
+// Opus 5.6 (released 2026-12-21, CLI 2.1.354): 1M native, 128k output, $4/$20 per million like
+// Opus 5.5, thinking always on, default effort medium. It goes first; Opus 5.5 stays beside it.
+const MODELS: [string, string][] = [["default", "Default"], ["claude-opus-5-6", "Opus 5.6"], ["claude-opus-5-5", "Opus 5.5"], ["claude-opus-5", "Opus 5"], ["claude-opus-4-8", "Opus 4.8"], ["opus", "Opus (auto)"], ["claude-fable-5-2", "Fable 5.2"], ["claude-fable-5-1", "Fable 5.1"], ["claude-fable-5", "Fable 5"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
 // Kimi runs through the same Claude Code engine (Moonshot endpoint) — model rides the spawn env
 const KIMI_MODELS: [string, string][] = [["default", "Kimi K3"], ["kimi-k3", "Kimi K3 (pinned)"], ["kimi-k2-turbo-preview", "Kimi K2 Turbo"]];
 // Qwen rides the SAME Claude Code engine (DashScope's Anthropic-compatible endpoint), so the model
@@ -1476,7 +1478,7 @@ export function ChatComposer({
             <button className="w-full flex items-center gap-2 rounded-md border border-line bg-panel2/40 px-2 py-1.5 hover:bg-panel2"
               onClick={toggleFastMode}
               title={"Fast mode runs Claude Opus with faster output — it does NOT swap to a smaller model.\n"
-                + "Applies to: Opus 5.5, Opus 5, Opus 5 [1m], Opus 4.8.\n"
+                + "Applies to: Opus 5.6, Opus 5.5, Opus 5, Opus 5 [1m], Opus 4.8.\n"
                 + "Fable, Sonnet and Haiku ignore it (verified against the CLI)."}>
               <Zap size={14} className={cls("shrink-0", fastMode ? "text-brand" : "text-muted/60")} />
               <span className="text-left min-w-0">

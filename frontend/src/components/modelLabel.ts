@@ -24,12 +24,14 @@ export function friendlyModel(id: string): string {
   // (`GLM-5.3`, `zai-org/GLM-5.3-Flash`); the Flash rule comes first because it contains the other.
   if (m.includes("glm-5.3-flash")) return "GLM 5.3 Flash";
   if (m.includes("glm-5.3")) return "GLM 5.3";
+  if (m.includes("opus-5-6") || m.includes("opus-5.6")) return "Opus 5.6";
   if (m.includes("opus-5-5") || m.includes("opus-5.5")) return "Opus 5.5";
   if (m.includes("opus-5")) return "Opus 5";
   if (m.includes("opus-4-8") || m.includes("opus-4.8")) return "Opus 4.8";
   if (m.includes("opus")) return "Opus";
   // The same trap again with Sonnet 5.5 (2026-10-08): `sonnet-5` matched it and an agent card said
   // "Sonnet 5" over an agent that ran on claude-sonnet-5-5.
+  if (m.includes("sonnet-5-6") || m.includes("sonnet-5.6")) return "Sonnet 5.6";
   if (m.includes("sonnet-5-5") || m.includes("sonnet-5.5")) return "Sonnet 5.5";
   if (m.includes("sonnet-5")) return "Sonnet 5";
   if (m.includes("sonnet-4-6") || m.includes("sonnet-4.6")) return "Sonnet 4.6";

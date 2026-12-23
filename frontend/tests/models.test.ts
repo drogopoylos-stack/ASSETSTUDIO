@@ -15,6 +15,12 @@ function eq(name: string, got: unknown, want: unknown) {
 const section = (t: string) => console.log("\n" + t);
 
 section("the Opus family, newest first");
+eq("Opus 5.6", friendlyModel("claude-opus-5-6"), "Opus 5.6");
+eq("Opus 5.6 with the 1M suffix", friendlyModel("claude-opus-5-6[1m]"), "Opus 5.6");
+eq("Opus 5.6 with a date", friendlyModel("claude-opus-5-6-20261221"), "Opus 5.6");
+eq("Opus 5.6 on Bedrock", friendlyModel("us.anthropic.claude-opus-5-6"), "Opus 5.6");
+eq("Opus 5.6 written with a dot", friendlyModel("claude-opus-5.6"), "Opus 5.6");
+eq("Sonnet 5.6", friendlyModel("claude-sonnet-5-6"), "Sonnet 5.6");
 eq("Opus 5.5", friendlyModel("claude-opus-5-5"), "Opus 5.5");
 eq("Opus 5.5 with the 1M suffix", friendlyModel("claude-opus-5-5[1m]"), "Opus 5.5");
 eq("Opus 5.5 with a date", friendlyModel("claude-opus-5-5-20260601"), "Opus 5.5");

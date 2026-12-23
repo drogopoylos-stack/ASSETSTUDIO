@@ -170,7 +170,10 @@ class _Live:
 # flag rather than a per-model argument, and --effort takes the same five levels.
 # `claude-fable-5-2` (released 2026-11-09) is in the catalog of CLI 2.1.322: 1M native, default
 # effort high, and its catalog fallback is Fable 5.1. A one-word turn ran on it on 2026-11-12.
-MODELS = ["default", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "opus",
+# `claude-opus-5-6` (released 2026-12-21) is in CLI 2.1.354 and later: 1M native, 128k output,
+# $4/$20 like Opus 5.5, adaptive thinking always on, default effort medium. It needs nothing else
+# from this file, for the same reasons as Opus 5.5.
+MODELS = ["default", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "opus",
           "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5", "claude-sonnet-5-5", "sonnet", "haiku"]
 
 # A pinned definition is needed: the Agent tool's `model` argument only accepts
@@ -4456,7 +4459,7 @@ def _respawn_warning(live: "_Live", model: str, diff: list) -> Optional[dict]:
     ttl = float(live.cache_ttl or 300.0)
     if (time.time() - live.last_api) > ttl:
         return None
-    m = (model or "").split("[")[0].strip() or "claude-opus-5-5"
+    m = (model or "").split("[")[0].strip() or "claude-opus-5-6"
     # THE TTL IS PART OF THE PRICE. A 1-hour cache write bills at `cw1h`, about double the
     # 5-minute `cw5m` — on Opus 5.5 at 800k that is $6.24 against $3.84, so pricing every session
     # as a 5-minute one would understate exactly the long conversations this warning exists for.
