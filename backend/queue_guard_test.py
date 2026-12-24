@@ -235,6 +235,51 @@ real = Job(stage=StageType.image2d, provider_id="fake-local")
 ok("a freshly submitted job is `queued`, so a real submission is never blocked",
    real.status == JobStatus.queued, real.status)
 
+# --- low memory: ask ComfyUI for its idle models before the job is refused ---------------------
+from asset_studio.providers import comfy_common     # noqa: E402
+
+
+async def _room(kind, short, answers, cancel_after=None):
+    """Run `_make_room` against a scripted memory state. Returns (job, number of /free calls)."""
+    calls = []
+    Q.db.save_job = lambda job: None
+    Q.bus.publish = _async_noop
+    q5 = Q.JobQueue(concurrency=1)
+    q5._evt = lambda job, **_kw: None
+    q5._ROOM_POLL_S = 0.01
+    states = list(short)
+    q5._short_of_ram = lambda: states.pop(0) if len(states) > 1 else states[0]
+    job = types.SimpleNamespace(id="room", status=JobStatus.queued, step="queued", logs=[])
+
+    def _free(base=None, *, force=False):
+        calls.append(force)
+        if cancel_after and len(calls) >= cancel_after:
+            job.status = JobStatus.canceled
+        return answers[min(len(calls), len(answers)) - 1]
+
+    keep, comfy_common.free_comfy = comfy_common.free_comfy, _free
+    try:
+        await asyncio.wait_for(q5._make_room(job, _Provider(kind)), 5)
+    finally:
+        comfy_common.free_comfy = keep
+    return job, len(calls)
+
+
+FREED, BUSY = {"ok": True, "freed": True}, {"ok": True, "skipped": "ComfyUI is running a prompt"}
+_, n = asyncio.run(_room(ProviderKind.local, [False], [FREED]))
+ok("enough memory: ComfyUI keeps its models", n == 0, n)
+_, n = asyncio.run(_room(ProviderKind.api, [True], [FREED]))
+ok("an API job never empties ComfyUI", n == 0, n)
+j, n = asyncio.run(_room(ProviderKind.local, [True, False], [FREED]))
+ok("low memory + idle ComfyUI: its models are released one time", n == 1 and j.logs, (n, j.logs))
+j, n = asyncio.run(_room(ProviderKind.local, [True, True, True, False], [BUSY, BUSY, FREED]))
+ok("low memory + running prompt: the job waits, then the models are released",
+   n == 3 and "waiting for memory" in j.step, (n, j.step))
+j, n = asyncio.run(_room(ProviderKind.local, [True], [BUSY], cancel_after=2))
+ok("a job canceled during that wait stops waiting", n == 2 and j.status == JobStatus.canceled, n)
+_, n = asyncio.run(_room(ProviderKind.local, [True], [{"ok": False, "error": "not reachable"}]))
+ok("no ComfyUI: the job goes straight to the normal check", n == 1, n)
+
 print("\n  %d passed, %d failed" % (passed, len(fails)))
 for f in fails:
     print("  FAILED: %s" % f)

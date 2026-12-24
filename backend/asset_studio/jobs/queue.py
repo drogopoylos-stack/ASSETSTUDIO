@@ -148,6 +148,10 @@ class JobQueue:
             self._finish(job, JobStatus.failed, error=f"Unknown provider '{job.provider_id}'")
             return
 
+        await self._make_room(job, provider)
+        if job.status != JobStatus.queued:      # canceled while it waited for memory
+            return
+
         # preflight safety guards (disk + monthly spend cap)
         guard = self._preflight(provider)
         if guard:
@@ -224,6 +228,52 @@ class JobQueue:
         self._finish(job, JobStatus.succeeded)
 
     # --- preflight + service autostart ------------------------------------
+    _ROOM_WAIT_S = 1800.0
+    _ROOM_POLL_S = 3.0
+
+    @staticmethod
+    def _short_of_ram() -> bool:
+        from ..system_stats import collect
+        floor = float(settings.get("min_free_ram_gb", 4) or 0)
+        st = collect()
+        total = float(st.ram_total_gb or 0)
+        return bool(floor and total and total - float(st.ram_used_gb or 0) < floor)
+
+    async def _make_room(self, job: Job, provider) -> None:
+        """Ask ComfyUI for its idle models BEFORE a local job is refused for low memory.
+
+        The memory that is missing is usually ComfyUI's own cache: a video somebody rendered in its
+        window keeps 25 GB, and on 2026-12-24 three 3D jobs in a row failed on it with nothing else
+        wrong. A prompt that is still running is never disturbed, so the job waits for it (queued,
+        and it can be canceled). `_preflight` still refuses if the memory does not come back."""
+        if getattr(getattr(provider, "kind", None), "value", "") != "local":
+            return
+        from ..providers import comfy_common
+        loop = asyncio.get_running_loop()
+        short = lambda: loop.run_in_executor(None, self._short_of_ram)  # noqa: E731
+        try:
+            until = time.time() + self._ROOM_WAIT_S
+            told = False
+            while job.status == JobStatus.queued and await short():
+                got = await loop.run_in_executor(None, lambda: comfy_common.free_comfy(force=True))
+                if got.get("freed"):
+                    job.logs.append("low memory: asked ComfyUI to unload its idle models")
+                    for _ in range(10):         # the pages come back over a few seconds
+                        await asyncio.sleep(self._ROOM_POLL_S)
+                        if not await short():
+                            break
+                    return
+                if "running" not in str(got.get("skipped") or "") or time.time() > until:
+                    return
+                if not told:
+                    told = True
+                    job.step = "waiting for memory: ComfyUI is rendering something else"
+                    db.save_job(job)
+                    await bus.publish(self._evt(job, step=job.step))
+                await asyncio.sleep(self._ROOM_POLL_S)
+        except Exception as e:  # noqa: BLE001 - the check after this one decides
+            job.logs.append(f"could not free memory: {e}")
+
     def _preflight(self, provider) -> str:
         from ..system_stats import collect
 

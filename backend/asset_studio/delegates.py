@@ -17,15 +17,16 @@ WHO OWNS A JOB. Three answers, in order:
   1. `owner` in the request — the agent notes tell the agent to send it, and it is the only
      answer that is certain.
   2. the `x-studio-feed` header — what the Studio's own MCP server sends on every forwarded call.
-  3. the one conversation that is mid-turn, when exactly one is, and the request did not come
-     from the Studio's UI (which sends `x-studio-origin: ui`). A person pressing Generate on the
-     Stages page is NOT a delegation, and must never be filed as one.
-Nothing is guessed beyond that: with two agents working and no owner given, the job is filed
-under neither.
+  3. the one working conversation whose open command itself calls the job queue, and the request
+     did not come from the Studio's UI (which sends `x-studio-origin: ui`). A person pressing
+     Generate on the Stages page is NOT a delegation, and must never be filed as one.
+Nothing is guessed beyond that. "The only conversation that is working" was once enough, and a
+script that one project had left running filed its pictures in another project's chat.
 """
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -44,6 +45,8 @@ _lock = threading.Lock()
 # the backend may have been restarted under it, and a card that spins forever is worse than one
 # that says it stopped.
 _STALE_S = 3 * 3600
+
+_QUEUE_CALL = re.compile(r"/api/(jobs|pipeline)\b")
 
 _TERMINAL = ("succeeded", "failed", "canceled")
 
@@ -292,16 +295,10 @@ def owner_for(explicit: str = "", header_feed: str = "", from_ui: bool = False) 
         st = cc_session.live_status()
     except Exception:
         return ""
-    busy = {k for k, v in (st.get("statuses") or {}).items() if v}
-    if not busy:
-        return ""
+    from . import engines, gpt_images
     # The map is keyed by both the prefixed id and the bare folder, so one working conversation
-    # appears under two keys. Collapse to folders: two keys for one agent is still one agent.
-    from . import engines
-    folders = {engines.bare_folder(fid) for fid in busy}
-    if len(folders) != 1:
-        return ""
-    # Which conversation in that folder, asked of each engine rather than read off a map keyed
-    # by both ids: with Claude and Codex both mid-turn in one folder there is no single owner.
-    feeds = engines.busy_feeds(next(iter(folders)))
-    return feeds[0] if len(feeds) == 1 else ""
+    # appears under two keys. Collapse to folders, then ask each engine which feed is busy there.
+    folders = {engines.bare_folder(fid) for fid, busy in (st.get("statuses") or {}).items() if busy}
+    asking = {feed for folder in folders for feed in engines.busy_feeds(folder)
+              if gpt_images.calling(feed, _QUEUE_CALL)}
+    return asking.pop() if len(asking) == 1 else ""

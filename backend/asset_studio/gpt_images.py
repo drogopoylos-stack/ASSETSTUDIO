@@ -10,13 +10,17 @@ showed only the command. So the pictures are read where they are recorded:
 * A job-queue image on an OpenAI provider is already a delegation card (delegates.py).
 
 A run belongs to a conversation when its image was drawn while one of that conversation's tool
-calls was open, AND the run works inside the conversation's folder or the command named Codex.
+calls was open, AND the run works inside the conversation's folder or that call names the run's
+own folder. Time is never enough: two projects that draw at the same moment in ``D:\\tmp`` showed
+each other's pictures (2026-12-24, eight pictures of one project in the chat of another). A picture whose
+owner is not certain is shown nowhere.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import tempfile
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -25,7 +29,6 @@ from . import cli_agents, engines, mission, subagents
 
 _CALL_TOOLS = ("Bash", "PowerShell", "Task", "Agent", "Workflow")
 _BACKGROUND = re.compile(r"running in background|launched successfully|Workflow launched", re.I)
-_DRAWS = re.compile(r"\bcodex\b|gen\w*\.sh\b", re.I)
 _IMAGE_TOOL = re.compile(r"image_gen__imagegen|\bimagegen\b|image_generation", re.I)
 _BG_CAP = 7200.0        # a background call with no end notice is not believed for longer
 _STALE = 600.0          # an open image call whose file has not moved for this long is dead
@@ -43,9 +46,15 @@ def _codex_home() -> Path:
     return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 
 
-def _windows(entries: list, now: float) -> list[tuple[float, float, bool]]:
-    """(start, end, the command named Codex) of every tool call that could have drawn a picture."""
-    uses: dict[str, tuple[float, bool]] = {}
+def _plain(text: str) -> str:
+    """Text in which a folder can be looked up: one kind of slash, no doubled ones, lower case."""
+    out = re.sub(r"[\\/]+", "/", text).lower()
+    return re.sub(r"(?<![\w.:/])/([a-z])/", r"\1:/", out)        # Git Bash: /d/tmp = d:/tmp
+
+
+def _windows(entries: list, now: float) -> list[tuple[float, float, str, str]]:
+    """(start, end, what the call says, its shell folder) of every call that could have drawn."""
+    uses: dict[str, tuple[float, str, str]] = {}
     results: dict[str, tuple[str, float]] = {}
     notes: dict[str, tuple[str, str, str, float]] = {}
     for entry in entries:
@@ -63,12 +72,13 @@ def _windows(entries: list, now: float) -> list[tuple[float, float, bool]]:
             if kind == "text":
                 cli_agents._notes_in(str(block.get("text") or ""), at, notes)
             elif kind == "tool_use" and block.get("name") in _CALL_TOOLS:
-                command = str((block.get("input") or {}).get("command") or "")
-                uses[str(block.get("id"))] = (at, bool(_DRAWS.search(command)))
+                asked = block.get("input") or {}
+                said = " ".join(str(asked.get(k) or "") for k in ("command", "prompt", "script"))
+                uses[str(block.get("id"))] = (at, _plain(said), str(entry.get("cwd") or ""))
             elif kind == "tool_result":
                 results[str(block.get("tool_use_id"))] = (cli_agents._text_of(block.get("content")), at)
     out = []
-    for uid, (start, named) in uses.items():
+    for uid, (start, said, shell) in uses.items():
         result = results.get(uid)
         if result is None:
             end = min(now, start + _BG_CAP)
@@ -77,7 +87,7 @@ def _windows(entries: list, now: float) -> list[tuple[float, float, bool]]:
             end = note[3] if note else min(now, start + _BG_CAP)
         else:
             end = result[1]
-        out.append((start, end, named))
+        out.append((start, end, said, shell))
     return out
 
 
@@ -220,7 +230,7 @@ def _runs_with_images(windows: list, folder: str):
         except OSError:
             continue
         # The file lands a little after the record of it, hence the wider end.
-        hits = [t for t in times if any(a - _SLACK <= t <= b + 60.0 for a, b, _ in windows)]
+        hits = [t for t in times if any(a - _SLACK <= t <= b + 60.0 for a, b, *_ in windows)]
         if not hits:
             continue
         path = _rollout_of(d.name)
@@ -248,15 +258,47 @@ def _elsewhere(cwd: str, folder: str) -> bool:
         return False
 
 
+def _shared(folder: Path) -> bool:
+    """A folder every project uses (a drive, D:\\tmp, the home folder): it names nobody."""
+    if len(folder.parts) < 3:
+        return True
+    me = os.path.normcase(str(folder))
+    return any(me == os.path.normcase(str(p)) for base in (Path.home(), Path(tempfile.gettempdir()))
+               for p in (base, *base.parents))
+
+
+def _names(cwd: str, said: str, shell: str) -> bool:
+    """The call names the run's folder or a folder above it, or its shell stood there."""
+    if not cwd:
+        return False
+    run = Path(os.path.abspath(cwd))
+    for folder in (run, *run.parents):
+        if _shared(folder):
+            return False
+        if shell and os.path.normcase(os.path.abspath(shell)) == os.path.normcase(str(folder)):
+            return True
+        if re.search(re.escape(_plain(str(folder))) + r"(?![\w.-])", said):
+            return True
+    return False
+
+
 def _mine(at: float, cwd: str, windows: list, folder: str) -> bool:
     inside = _inside(cwd, folder)
     if not inside and _elsewhere(cwd, folder):
         return False
-    return any(start - _SLACK <= at <= end + _SLACK and (named or inside)
-               for start, end, named in windows)
+    return any(start - _SLACK <= at <= end + _SLACK and (inside or _names(cwd, said, shell))
+               for start, end, said, shell in windows)
 
 
-def _folder_of(entries: list) -> str:
+def _folder_of(feed: str, entries: list) -> str:
+    """The project's own folder. The shell of a long chat is often somewhere below it."""
+    try:
+        from . import workspace
+        own = next((r["path"] for r in workspace.roots() if r.get("id") == feed), "")
+        if own:
+            return own
+    except Exception:
+        pass
     return next((str(e["cwd"]) for e in entries if e.get("cwd")), "")
 
 
@@ -274,7 +316,7 @@ def events(feed: str, entries: list) -> list[dict]:
         return []
     now = time.time()
     windows = _windows(entries, now)
-    folder = _folder_of(entries)
+    folder = _folder_of(feed, entries)
     found: list[tuple[float, str, str, bool]] = []
     if windows:
         for path in _runs_with_images(windows, folder):
@@ -305,6 +347,18 @@ def _transcript(feed: str) -> list:
     return subagents._entries(mission.active_transcript(feed, files), 400) if files else []
 
 
+def calling(feed: str, what: re.Pattern) -> bool:
+    """Is a tool call that names this open in the conversation right now?"""
+    if engines.native(feed):
+        return False
+    try:
+        now = time.time()
+        return any(end >= now - 1.0 and what.search(said)
+                   for _, end, said, _ in _windows(_transcript(feed), now))
+    except Exception:
+        return False
+
+
 def live(feed: str) -> list[dict]:
     """The pictures being drawn for this conversation right now."""
     if engines.native(feed):
@@ -321,7 +375,7 @@ def live(feed: str) -> list[dict]:
         entries = _transcript(feed)
         windows = [w for w in _windows(entries, now) if w[1] >= now - _SLACK]
         if windows:
-            folder = _folder_of(entries)
+            folder = _folder_of(feed, entries)
             for path in _recent_runs(now - _STALE):
                 run = _parse(path)
                 if run.get("origin") != "codex_exec" or now - run["mtime"] > _STALE:

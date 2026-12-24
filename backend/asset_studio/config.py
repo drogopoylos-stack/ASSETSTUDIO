@@ -226,6 +226,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 25 MB of them, and that strip edits old history: the API drops every thinking block after it
     # and the whole conversation is written again. Measured: 56% of the bytes, the same pixels.
     "cc_image_shrink": True,
+    # Different pictures the main chat may open in 30 minutes before the rest must go to a cheaper
+    # agent (btw_hook -> picture_gate). 0 = no limit.
+    "cc_picture_limit": 5,
     # CLAUDE_CODE_AUTO_COMPACT_WINDOW for new Claude sessions, in tokens. 0 = the CLI's own
     # threshold (about 967k on a 1M window). A smaller window costs memory of the conversation
     # and saves the cache reads of a huge context on every request.

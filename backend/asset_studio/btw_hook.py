@@ -22,11 +22,12 @@ import sys
 from pathlib import Path
 
 if __package__:
-    from . import agent_glb, heredoc_fix, live_notes, read_shrink
+    from . import agent_glb, heredoc_fix, live_notes, picture_gate, read_shrink
 else:
     import agent_glb
     import heredoc_fix
     import live_notes
+    import picture_gate
     import read_shrink
 
 
@@ -82,6 +83,15 @@ def main() -> int:
     # A SCREENSHOT IS SIZED BEFORE IT ENTERS THE CONVERSATION, never after: see read_shrink.py.
     # Subagents too: their own requests carry their images the same way.
     if p and event == "PreToolUse":
+        # MORE PICTURES THAN A CHAT SHOULD HOLD go to a cheaper agent: see picture_gate.py.
+        try:
+            why = picture_gate.refuse(payload, Path(p).parent.parent)
+        except Exception:
+            why = ""
+        if why:
+            out["permissionDecision"] = "deny"
+            out["permissionDecisionReason"] = why
+    if p and event == "PreToolUse" and not out:
         try:
             updated = read_shrink.redirect(payload, Path(p).parent.parent)
         except Exception:
@@ -93,7 +103,7 @@ def main() -> int:
     # A LONG HEREDOC IS MOVED TO A FILE before the CLI runs it: see heredoc_fix.py. Above about
     # 8,000 characters the command does not survive the trip on Windows (80% failed, measured), and
     # a quoted heredoc read from a file is the same input. bypassPermissions only, like the above.
-    if event == "PreToolUse" and "updatedInput" not in out:
+    if event == "PreToolUse" and not out:
         fixed = heredoc_fix.redirect(payload)
         if fixed:
             out["permissionDecision"] = "allow"
