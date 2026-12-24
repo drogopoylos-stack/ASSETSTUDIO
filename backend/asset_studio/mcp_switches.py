@@ -106,7 +106,9 @@ def count_use(force: bool = False) -> dict:
 
 
 def start() -> None:
-    if not _usage():
+    """Count once, but only when a session has named the claude.ai connectors: a count without them
+    would leave them on in every project for good."""
+    if not _usage() and _seen():
         threading.Thread(target=count_use, name="connector-use", daemon=True).start()
 
 
@@ -136,6 +138,7 @@ def note_servers(servers) -> None:
             _SEEN.write_text(json.dumps(sorted(old | names)), encoding="utf-8")
         except OSError:
             pass
+    start()
 
 
 def _names() -> set[str]:
