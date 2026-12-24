@@ -124,7 +124,23 @@ export const assetFileUrl = (id: string) => `/api/assets/${id}/file`;
 export const assetPreviewUrl = (id: string) => `/api/assets/${id}/preview`;
 
 export type GameAsset = {galleryId?:string;sources?:Record<string,string>;file:string;path:string;kind:string;version:string;modified:number;status:string};
+export interface PhoneStatus {
+  awake: "work" | "always" | "off";
+  on: boolean; running: boolean; error: string; port: number; code_live: boolean;
+  addresses: { ip: string; network: string; away: boolean; url: string }[];
+  devices: { id: string; name: string; paired: number; seen: number; ip: string; notify: boolean }[];
+  away: { kind: "" | "cloudflare" | "tailscale"; url: string; link: string; error: string;
+    step: "off" | "install" | "installing" | "signin" | "approve" | "starting" | "ready" | "error" };
+}
+
 export const api = {
+  phoneStatus: () => req<PhoneStatus>("/api/phone"),
+  phoneSwitch: (on: boolean) => req<PhoneStatus>("/api/phone", { method: "POST", body: JSON.stringify({ on }) }),
+  phoneAway: (kind: "" | "cloudflare" | "tailscale", install = false) =>
+    req<PhoneStatus>("/api/phone/away", { method: "POST", body: JSON.stringify({ kind, install }) }),
+  phoneAwake: (mode: PhoneStatus["awake"]) => req<PhoneStatus>("/api/phone/awake", { method: "POST", body: JSON.stringify({ mode }) }),
+  phoneCode: () => req<{ code: string; seconds: number }>("/api/phone/code", { method: "POST" }),
+  phoneForget: (id: string) => req<PhoneStatus>(`/api/phone/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   gameAssets:(path:string)=>req<{manual:boolean;partial:boolean;indexing?:boolean;assets:GameAsset[]}>("/api/workspace/game-assets?path="+encodeURIComponent(path)),
   reviewAsset:(body:{provider?:string;path:string;manual?:boolean;file?:string;version?:string;decision?:string})=>
     req<{ok:boolean}>("/api/workspace/game-assets",{method:"PUT",body:JSON.stringify(body)}),

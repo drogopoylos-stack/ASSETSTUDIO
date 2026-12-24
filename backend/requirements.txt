@@ -20,6 +20,8 @@ aiosqlite>=0.20,<1
 trimesh>=4.4,<5
 scipy>=1.13,<2
 python-dotenv>=1,<2
+# Encrypts the notifications to a phone (phone_push.py), so Apple and Google cannot read them.
+cryptography>=43,<50
 # The file watcher behind the explorer and the code graph. It arrives with
 # uvicorn[standard] today, but a transitive dependency is not a contract and this is a
 # feature of its own, so it is asked for by name.

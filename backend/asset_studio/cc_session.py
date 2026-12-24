@@ -11,6 +11,8 @@ typing in the integrated terminal would do); nothing leaves the machine.
 """
 from __future__ import annotations
 
+import functools
+import inspect
 import itertools
 import json
 import os
@@ -5041,6 +5043,27 @@ def _engine_busy(project_id: str, agent: str) -> bool:
         return False
 
 
+def _tells_phone(fn):
+    """A phone answers a chat with the settings its last message used (phone.note_send)."""
+    names = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def send(*args, **kw):
+        res = fn(*args, **kw)
+        if isinstance(res, dict) and res.get("ok"):
+            try:
+                a = names.bind(*args, **kw)
+                a.apply_defaults()
+                a = a.arguments
+                from . import phone
+                phone.note_send(engines.bare_folder(a["project_id"]), a["agent"], a["model"], a["permission_mode"], a["effort"])
+            except Exception:
+                pass                       # never fail a message that was already sent
+        return res
+    return send
+
+
+@_tells_phone
 def send(
     project_id: str,
     message: str,

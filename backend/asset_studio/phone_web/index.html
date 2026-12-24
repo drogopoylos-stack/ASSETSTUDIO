@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Studio">
+<title>Asset Studio</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="stylesheet" href="/phone.css">
+</head>
+<body>
+<div id="offline" hidden>Cannot reach the PC. Trying again…</div>
+
+<main id="pair" hidden>
+  <img src="/icon.png" alt="" width="72" height="72">
+  <h1>Asset Studio</h1>
+  <p>On your PC, open Settings, then Phone, and make a code.</p>
+  <p id="ioshint" class="card" hidden>First tap <b>Share</b>, then <b>Add to Home Screen</b>. Open Studio from there and type the code in it. The code works once, so do not use it here.</p>
+  <form id="pairform">
+    <input id="code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"
+           maxlength="9" placeholder="XXXX-XXXX" aria-label="Code from Settings">
+    <button class="main">Connect</button>
+  </form>
+  <p id="pairerr" class="err" role="alert"></p>
+</main>
+
+<main id="list" hidden>
+  <header><div class="grow"><h1 id="pc">Studio</h1><div id="online"><i class="state done"></i><span>Connected</span></div></div>
+    <button id="bell" class="round" aria-label="Notifications"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg></button></header>
+  <div id="install" hidden><img src="/icon.png" alt="" width="40" height="40"><div class="grow"><b>Use it like an app</b><span>Full screen, own icon</span></div>
+    <button type="button" class="main">Install</button><button type="button" class="round" aria-label="Not now"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div id="chats"></div>
+  <footer><label id="search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="find" type="search" placeholder="Search workspaces" aria-label="Search workspaces"></label>
+    <button id="plus" class="round" aria-label="New chat"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button></footer>
+</main>
+
+<main id="chat" hidden>
+  <header>
+    <button id="back" class="round" aria-label="Back to the list"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
+    <div class="grow"><h2 id="name"></h2><div id="agent"></div></div>
+    <button id="again" class="round" aria-label="New chat in this workspace"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h8M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z"/></svg></button>
+  </header>
+  <div id="feed"></div>
+  <div id="busy" hidden><i class="state work"></i><span id="doing"></span></div>
+  <p id="senderr" class="err" role="alert"></p>
+  <form id="sendform">
+    <div id="shots" hidden></div>
+    <textarea id="text" rows="1" placeholder="Ask anything" aria-label="Message"></textarea>
+    <div id="tools">
+      <button type="button" id="add" class="round" aria-label="Add a picture"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      <input id="file" type="file" accept="image/*" multiple hidden>
+      <button type="button" id="model" aria-haspopup="dialog"><i class="mark"></i><span></span></button>
+      <div id="micbox">
+        <button type="button" id="lang" aria-label="Language of the microphone">ΕΛ</button>
+        <button type="button" id="mic" aria-label="Speak"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      </div>
+      <button id="go" class="round" aria-label="Send"><svg class="up" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg><svg class="halt" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+    </div>
+  </form>
+</main>
+
+<div id="sheet" class="over" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="Agent and model">
+    <div id="who"></div>
+    <div id="models"></div>
+    <h3>Effort</h3>
+    <div id="efforts"></div>
+    <button type="button" class="main close">Done</button>
+  </div>
+</div>
+
+<div id="pick" class="over" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="New chat">
+    <h2>New chat in…</h2>
+    <input id="pickfind" type="search" placeholder="Search workspaces" aria-label="Search workspaces">
+    <div id="picks"></div>
+    <button type="button" class="main close">Cancel</button>
+  </div>
+</div>
+
+<div id="notes" class="over" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="Notifications">
+    <h2>Notifications</h2>
+    <p>This phone tells you when an agent finishes or asks you something, also when it is locked.</p>
+    <div id="notebox"></div>
+    <p id="noteerr" class="err" role="alert"></p>
+    <button type="button" class="main close">Done</button>
+  </div>
+</div>
+
+<div id="view" class="over" hidden role="dialog" aria-modal="true" aria-label="Picture">
+  <div id="stage"></div>
+  <div class="bar"><button class="round close" aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button><span id="viewname"></span>
+    <button id="save" class="round" aria-label="Save or share"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button></div>
+</div>
+
+<main id="files" class="over" hidden role="dialog" aria-modal="true" aria-label="Changed files">
+  <header><button class="round close" aria-label="Back to the chat"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button><div class="grow"><h2>Changed files</h2></div></header>
+  <div id="span"></div>
+  <div id="filelist"></div>
+</main>
+<script src="/phone.js"></script>
+</body>
+</html>

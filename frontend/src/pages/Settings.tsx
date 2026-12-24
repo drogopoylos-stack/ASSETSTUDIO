@@ -19,6 +19,7 @@ import {
   Server,
   Settings as SettingsIcon,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   SquareTerminal,
   Terminal,
@@ -27,6 +28,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { api } from "../api/client";
+import PhonePane from "./PhonePane";
 import { EnginePane } from "./SettingsEngine";
 import { SkillsBrowser, SkillsTransfer, useSkills } from "../components/SkillsBrowser";
 import { settingSlug } from "../components/ui";
@@ -2103,6 +2105,12 @@ const FIND: Find[] = [
 
   // The other panes, at pane level
   { label: "Appearance", pane: "general", also: "theme dark light skin look colour", what: "Theme and the look of the Studio." },
+  { label: "Phone access", pane: "phone", also: "mobile app iphone android pair code qr connect remote wifi tailscale device phone_access",
+    what: "Read and answer your chats from your phone. Make a code here and enter it on the phone." },
+  { label: "Keep the PC awake", pane: "phone", also: "sleep standby power phone_awake",
+    what: "The PC does not sleep while an agent works, so the phone can reach it." },
+  { label: "Use it anywhere", pane: "phone", also: "phone outside away remote internet cloudflare tunnel tailscale funnel domain microphone https phone_away",
+    what: "A fixed address, so the phone works on any network and its microphone works too." },
   { label: "Voice", pane: "general", also: "speech dictation groq whisper microphone", what: "Which engine turns your speech into text." },
   { label: "Tools", pane: "general", also: "comfyui blender path gltf-transform trellis hunyuan unirig", what: "Where the outside programs live on this machine." },
   { label: "Chat models", pane: "models", also: "opus sonnet fable haiku effort default", what: "Which model each new conversation starts on." },
@@ -2147,6 +2155,10 @@ const PANES: { id: string; label: string; icon: React.ReactNode; render: () => R
   {
     id: "general", label: "General", icon: <SlidersHorizontal size={14} />,
     render: () => (<><AppearanceSection /><VoiceEngineSection /><ToolsSection /></>),
+  },
+  {
+    id: "phone", label: "Phone", icon: <Smartphone size={14} />,
+    render: () => <PhonePane />,
   },
   {
     id: "models", label: "Models", icon: <Boxes size={14} />,

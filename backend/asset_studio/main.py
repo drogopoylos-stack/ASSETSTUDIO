@@ -49,6 +49,8 @@ from .routers import tools as tools_router
 from .routers import web as web_router
 from .routers import worktrees as worktrees_router
 from .routers import mcp as mcp_router
+from .routers import phone as phone_router
+from .routers import together as together_router
 from .routers import codex as codex_router
 from .routers import deepseek_creator as deepseek_creator_router
 from .routers import antigravity as antigravity_router
@@ -74,7 +76,8 @@ for r in (system.router, providers.router, jobs.router, catalog.router,
           plans_router.router, terminal_router.router,
           review_router.router, worktrees_router.router, git_router.router,
           web_router.router, live_router.router, live_stream_router.router, engine_router.router,
-          tools_router.router, mcp_router.router, codex_router.router, polyhaven_router.router,
+          tools_router.router, mcp_router.router, codex_router.router,
+          phone_router.router, together_router.router, polyhaven_router.router,
           refs_router.router, polypizza_router.router, gamemodel_router.router,
           deepseek_creator_router.router, antigravity_router.router, local_servers_router.router,
           ws.router):
@@ -394,6 +397,17 @@ async def _startup():
         skill_sync.start_background()
     except Exception:
         pass
+    # The shared list with another person's Studio, and the phone's own small server when the user
+    # switched it on (it binds in its own thread).
+    try:
+        from . import phone, phone_away, together
+        together.start()
+        if settings.get("phone_access"):
+            phone.start()
+            if phone_away.kind():
+                phone_away.on(phone_away.kind())
+    except Exception:
+        pass
     await queue.start()
     app.state._stats_task = asyncio.create_task(_stats_broadcaster())
     app.state._avail_task = asyncio.create_task(_availability_warmer())
@@ -423,6 +437,14 @@ async def _shutdown():
         # this process's own Codex app-server (a secondary backend has its own, not the primary's)
         from . import codex_app
         codex_app.shutdown()
+    except Exception:
+        pass
+    try:
+        # off the loop: both wait a moment for a thread or a program to end
+        from . import phone, phone_away, together
+        together.stop()
+        await asyncio.to_thread(phone.stop)
+        await asyncio.to_thread(phone_away.pause)
     except Exception:
         pass
     if SECONDARY:

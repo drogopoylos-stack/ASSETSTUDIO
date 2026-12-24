@@ -23,6 +23,7 @@ dependencies = [
     "aiosqlite>=0.20",
     "trimesh>=4.5",
     "python-dotenv>=1",
+    "cryptography>=43",
 ]
 
 [project.optional-dependencies]

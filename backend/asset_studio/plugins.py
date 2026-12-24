@@ -37,6 +37,8 @@ PLUGINS: list[dict[str, Any]] = [
      "desc": "One live card per project: several agents working at the same time, each with its own feed."},
     {"id": "workflows", "kind": "tab", "group": "AI agents", "label": "Workflows",
      "desc": "Live view of a Workflow run — every phase, every subagent, tokens and stalls."},
+    {"id": "team", "kind": "tab", "group": "AI agents", "label": "Team",
+     "desc": "A to-do list shared with another person's Studio: tasks with a prompt and pictures, both ways."},
     {"id": "chat", "kind": "tab", "group": "AI agents", "label": "Ask AI",
      "desc": "A plain chat with an AI model, outside any project folder."},
     {"id": "plans", "kind": "tab", "group": "AI agents", "label": "Plans",

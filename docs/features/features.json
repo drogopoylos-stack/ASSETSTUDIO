@@ -552,6 +552,7 @@
     "codex_rail_test.py",
     "engines_test.py",
     "extra_mcp_test.py",
+    "phone_test.py",
     "plan_usage_test.py",
     "side_question_test.py",
     "stability_test.py",
@@ -1621,6 +1622,7 @@
     "mission",
     "settings",
     "shell",
+    "team",
     "workspace"
    ],
    "prefixes": [
@@ -1669,6 +1671,7 @@
     "models_test.py",
     "perf_test.py",
     "phase_archive_test.py",
+    "phone_test.py",
     "plan_usage_test.py",
     "remote_test.py",
     "restart_test.py",
@@ -1685,6 +1688,70 @@
     "test:pollshare",
     "turnbar_test.py",
     "window_respawn_test.py"
+   ]
+  },
+  "phone": {
+   "endpoints": [
+    {
+     "function": "status",
+     "method": "GET",
+     "path": "/api/phone",
+     "summary": ""
+    },
+    {
+     "function": "switch",
+     "method": "POST",
+     "path": "/api/phone",
+     "summary": ""
+    },
+    {
+     "function": "awake",
+     "method": "POST",
+     "path": "/api/phone/awake",
+     "summary": ""
+    },
+    {
+     "function": "away",
+     "method": "POST",
+     "path": "/api/phone/away",
+     "summary": "The address outside the house."
+    },
+    {
+     "function": "code",
+     "method": "POST",
+     "path": "/api/phone/code",
+     "summary": ""
+    },
+    {
+     "function": "forget",
+     "method": "DELETE",
+     "path": "/api/phone/devices/{device_id}",
+     "summary": ""
+    }
+   ],
+   "file": "backend/asset_studio/routers/phone.py",
+   "pages": [
+    "settings",
+    "team"
+   ],
+   "prefixes": [
+    "/api/phone"
+   ],
+   "programs": [
+    "npx"
+   ],
+   "purpose": "Settings -> Phone: switch the phone door on, make a code, remove a phone. For this PC only.",
+   "settings": [
+    "phone_access",
+    "phone_awake",
+    "phone_away",
+    "phone_port",
+    "ui_prefs",
+    "voice_engine"
+   ],
+   "tests": [
+    "phone_test.py",
+    "together_test.py"
    ]
   },
   "plans": {
@@ -1746,6 +1813,7 @@
     "models_test.py",
     "perf_test.py",
     "phase_archive_test.py",
+    "phone_test.py",
     "plan_usage_test.py",
     "sonnet_test.py",
     "steer_test.py",
@@ -2243,6 +2311,7 @@
     "shell",
     "studio2d",
     "studio3d",
+    "team",
     "texture",
     "workflows",
     "workspace"
@@ -2288,6 +2357,7 @@
     "install_test.py",
     "live_test.py",
     "mcp_engine_test.py",
+    "phone_test.py",
     "queue_guard_test.py",
     "remote_test.py",
     "rtk_test.py",
@@ -2530,6 +2600,106 @@
     "session_modes_test.py"
    ]
   },
+  "together": {
+   "endpoints": [
+    {
+     "function": "state",
+     "method": "GET",
+     "path": "/api/together",
+     "summary": ""
+    },
+    {
+     "function": "name",
+     "method": "POST",
+     "path": "/api/together/name",
+     "summary": ""
+    },
+    {
+     "function": "code",
+     "method": "POST",
+     "path": "/api/together/code",
+     "summary": ""
+    },
+    {
+     "function": "join",
+     "method": "POST",
+     "path": "/api/together/join",
+     "summary": ""
+    },
+    {
+     "function": "add_picture",
+     "method": "POST",
+     "path": "/api/together/picture",
+     "summary": ""
+    },
+    {
+     "function": "picture",
+     "method": "GET",
+     "path": "/api/together/picture/{name}",
+     "summary": ""
+    },
+    {
+     "function": "remove",
+     "method": "DELETE",
+     "path": "/api/together/{lid}",
+     "summary": ""
+    },
+    {
+     "function": "seen",
+     "method": "POST",
+     "path": "/api/together/{lid}/seen",
+     "summary": ""
+    },
+    {
+     "function": "board",
+     "method": "POST",
+     "path": "/api/together/{lid}/board",
+     "summary": ""
+    },
+    {
+     "function": "board",
+     "method": "POST",
+     "path": "/api/together/{lid}/board/{bid}",
+     "summary": ""
+    },
+    {
+     "function": "task",
+     "method": "POST",
+     "path": "/api/together/{lid}/task",
+     "summary": ""
+    },
+    {
+     "function": "task",
+     "method": "POST",
+     "path": "/api/together/{lid}/task/{tid}",
+     "summary": ""
+    },
+    {
+     "function": "prepare",
+     "method": "POST",
+     "path": "/api/together/{lid}/task/{tid}/prepare",
+     "summary": ""
+    },
+    {
+     "function": "started",
+     "method": "POST",
+     "path": "/api/together/{lid}/task/{tid}/started",
+     "summary": ""
+    }
+   ],
+   "file": "backend/asset_studio/routers/together.py",
+   "pages": [],
+   "prefixes": [
+    "/api/together"
+   ],
+   "programs": [],
+   "purpose": "The Team page: tasks shared with another person's Studio. For this PC only (see together.py).",
+   "settings": [],
+   "tests": [
+    "phone_test.py",
+    "together_test.py"
+   ]
+  },
   "tools": {
    "endpoints": [
     {
@@ -2667,7 +2837,9 @@
     "voice_model",
     "voice_task"
    ],
-   "tests": []
+   "tests": [
+    "phone_test.py"
+   ]
   },
   "web": {
    "endpoints": [
@@ -3007,6 +3179,7 @@
     "mission",
     "settings",
     "shell",
+    "team",
     "workspace"
    ],
    "prefixes": [
@@ -3042,11 +3215,13 @@
     "install_test.py",
     "live_test.py",
     "new_game_test.py",
+    "phone_test.py",
     "polyhaven_test.py",
     "remote_test.py",
     "review_sources_test.py",
     "session_survival_test.py",
     "test:openmodel",
+    "together_test.py",
     "workspace_access_test.py"
    ]
   },
@@ -3250,6 +3425,7 @@
     "navigate_test.py",
     "perf_test.py",
     "phase_archive_test.py",
+    "phone_test.py",
     "plan_usage_test.py",
     "remote_test.py",
     "restart_test.py",
@@ -3264,7 +3440,6 @@
     "subagents_visible_test.py",
     "subagents_workflow_test.py",
     "terrain_test.py",
-    "test:agentpanes",
     "test:agenttokens",
     "test:contextmeter",
     "test:diffnotes",
@@ -3273,7 +3448,6 @@
     "test:feedscroll",
     "test:needsyou",
     "test:pollshare",
-    "test:sendprefs",
     "test:steer",
     "turnbar_test.py",
     "web_tools_test.py",
@@ -3334,6 +3508,7 @@
     "engine_parity_test.py",
     "engines_test.py",
     "extra_mcp_test.py",
+    "phone_test.py",
     "plan_usage_test.py",
     "session_modes_test.py",
     "side_question_test.py",
@@ -3363,6 +3538,7 @@
     "install_test.py",
     "live_test.py",
     "new_game_test.py",
+    "phone_test.py",
     "polyhaven_test.py",
     "remote_test.py",
     "review_sources_test.py",
@@ -3379,10 +3555,10 @@
     "test:gitmarks",
     "test:needsyou",
     "test:openmodel",
-    "test:sendprefs",
     "test:settingsswitches",
     "test:skillgroups",
     "test:steer",
+    "together_test.py",
     "workspace_access_test.py"
    ],
    "title": "Workspaces, panes and files"
@@ -3683,6 +3859,27 @@
    "title": "Ask AI"
   },
   {
+   "id": "phone-access-and-team",
+   "modules": [
+    "phone",
+    "phone_away",
+    "phone_media",
+    "phone_push",
+    "together"
+   ],
+   "parts": [
+    "phone",
+    "together",
+    "page:team"
+   ],
+   "smoke": [],
+   "tests": [
+    "phone_test.py",
+    "together_test.py"
+   ],
+   "title": "Phone access and Team"
+  },
+  {
    "id": "settings-keys-skills-and-what-agents-are-told",
    "modules": [
     "keychain",
@@ -3720,6 +3917,7 @@
     "install_test.py",
     "live_test.py",
     "mcp_engine_test.py",
+    "phone_test.py",
     "queue_guard_test.py",
     "remote_test.py",
     "rtk_test.py",
@@ -3891,7 +4089,6 @@
    "file": "frontend/src/pages/MissionControl.tsx",
    "label": "Mission Control",
    "tests": [
-    "test:agentpanes",
     "test:agenttokens",
     "test:contextmeter",
     "test:diffnotes",
@@ -3899,7 +4096,6 @@
     "test:feeddetail",
     "test:feedscroll",
     "test:needsyou",
-    "test:sendprefs",
     "test:steer"
    ],
    "window": "tab"
@@ -3961,6 +4157,7 @@
     "live",
     "local_servers",
     "mission",
+    "phone",
     "providers",
     "review",
     "settings",
@@ -4033,6 +4230,18 @@
    "tests": [],
    "window": "tab"
   },
+  "team": {
+   "areas": [
+    "mission",
+    "phone",
+    "settings",
+    "workspace"
+   ],
+   "file": "frontend/src/pages/Team.tsx",
+   "label": "Team",
+   "tests": [],
+   "window": "tab"
+  },
   "texture": {
    "areas": [
     "catalog",
@@ -4102,7 +4311,6 @@
     "test:feedscroll",
     "test:gitmarks",
     "test:needsyou",
-    "test:sendprefs",
     "test:settingsswitches",
     "test:skillgroups",
     "test:steer"
@@ -4733,6 +4941,36 @@
    ],
    "label": "Instant window"
   },
+  "phone_access": {
+   "areas": [
+    "phone"
+   ],
+   "defaults": [],
+   "label": ""
+  },
+  "phone_awake": {
+   "areas": [
+    "phone"
+   ],
+   "defaults": [],
+   "label": ""
+  },
+  "phone_away": {
+   "areas": [
+    "phone"
+   ],
+   "defaults": [],
+   "label": ""
+  },
+  "phone_port": {
+   "areas": [
+    "phone"
+   ],
+   "defaults": [
+    "8778"
+   ],
+   "label": ""
+  },
   "plugins": {
    "areas": [
     "settings"
@@ -4877,6 +5115,13 @@
    ],
    "label": ""
   },
+  "ui_prefs": {
+   "areas": [
+    "phone"
+   ],
+   "defaults": [],
+   "label": ""
+  },
   "usage_budgets": {
    "areas": [
     "mission"
@@ -4886,6 +5131,7 @@
   },
   "voice_engine": {
    "areas": [
+    "phone",
     "voice"
    ],
    "defaults": [],
@@ -5810,6 +6056,33 @@
     "pages": [],
     "summary": "Finished phase lists leave the CLI's task folder by themselves, and the Phases panel keeps them."
    },
+   "phone_test.py": {
+    "areas": [
+     "codex",
+     "mission",
+     "phone",
+     "plans",
+     "settings",
+     "together",
+     "voice",
+     "workspace"
+    ],
+    "modules": [
+     "agents",
+     "cc_session",
+     "codex_app",
+     "mission",
+     "phone",
+     "phone_away",
+     "phone_media",
+     "phone_push",
+     "routers.phone",
+     "voice",
+     "workspace"
+    ],
+    "pages": [],
+    "summary": "The phone door: who gets in, what they reach, and which settings a message from the phone uses."
+   },
    "plan_usage_test.py": {
     "areas": [
      "codex",
@@ -6145,6 +6418,22 @@
     "pages": [],
     "summary": "Can an agent sculpt a world over HTTP, and get numbers back instead of a picture?"
    },
+   "together_test.py": {
+    "areas": [
+     "phone",
+     "together",
+     "workspace"
+    ],
+    "modules": [
+     "phone",
+     "phone_push",
+     "routers.together",
+     "together",
+     "workspace"
+    ],
+    "pages": [],
+    "summary": "Two Studios with one list: how they meet, what crosses, and what the other person cannot reach."
+   },
    "turnbar_test.py": {
     "areas": [
      "mission",
@@ -6233,7 +6522,6 @@
    "test:agentpanes": {
     "areas": [],
     "pages": [
-     "mission",
      "workspace"
     ],
     "summary": ""
@@ -6533,10 +6821,7 @@
    },
    "test:sendprefs": {
     "areas": [],
-    "pages": [
-     "mission",
-     "workspace"
-    ],
+    "pages": [],
     "summary": "Which model, effort and mode does a message go out with?"
    },
    "test:settingsswitches": {

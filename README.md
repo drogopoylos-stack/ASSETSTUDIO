@@ -120,6 +120,43 @@ and whatever you had half-typed.
 
 ---
 
+### Your chats on your phone
+
+In **Settings → Phone**, switch **Phone access** on. For any network, set up **Use it anywhere** once: **Cloudflare** is the fastest, **Tailscale** is the other choice. You sign in once with **your own** free account, and the Studio makes the address there; nobody else's account is involved. Cloudflare needs Node.js, and the Studio can install it. Then select **Make a code** and scan the picture, or open the address and type the code. The code works once, for five minutes. Every Studio makes its own codes, so a phone reaches only the PC that paired it. A phone in use stays connected; only after 180 days without use does it need a new code.
+
+On the phone you follow a chat live in the compact layout, open a step to see its command and output, answer, send messages and pictures, and stop a turn. The list shows the last used workspace first, with one line for each agent at work. The microphone writes Greek or English; the speech model runs on your PC. The model button chooses the agent, the model and the effort; without a choice, a message uses what this PC last used in that project. The approval mode is always the one set on the PC. **+** starts a new chat. Pictures, video and sound that the agent names show in the chat, and **files changed** opens the changes of the last turn. When an agent asks for permission, you answer with one tap.
+
+Switch **notifications** on with the bell: the phone tells you when a turn ends or an agent waits for you. On an iPhone, add the page to the Home Screen first. On Android, select **Install** in the list: the page then opens full screen, with its own icon, like an app. The message is encrypted on your PC; the phone maker's push service carries it and cannot read it. The PC stays awake while an agent works (**Settings → Phone → Keep the PC awake**).
+
+Phone access is off by default and has its own port (8778); the Studio's main port stays on this PC. Without **Use it anywhere** the phone works only on your Wi-Fi, without encryption and without the microphone. Cloudflare can read what passes through it, as for every site behind it; Tailscale cannot.
+
+### Work together
+
+The **Team** tab connects your Studio with another person's. One of you makes a code, the other one pastes it. The one who makes the code needs an address (the same **Use it anywhere** as for the phone, with their own account); the other one needs nothing. On the same Wi-Fi no address is necessary.
+
+You then share one to-do list: tasks with a prompt and pictures, for either of you, sorted into projects. Each person chooses their own folder for a project; the other person does not see it. **Send to agent** gives a task to an agent in the workspace you choose. Nothing starts by itself: read a task before you send it, because the agent does what it says, on your PC and with your settings. The other person reaches only the shared tasks and their pictures, not your chats or files. What you write while the other PC is off arrives later.
+
+
+**A local-first desktop studio for running coding agents on your own machine — and for making the
+game assets they need.**
+
+One window that holds every project you work on, the agents working in them, the files they are
+changing, the git branches they are changing them on, the running game they are changing them for,
+and a 3D studio for building the assets that go in it. Nothing leaves the machine except the model
+calls you choose to make.
+
+It began as a 2D/3D asset pipeline (that half is still here, [further down](#the-asset-pipeline)).
+Most of what it is now grew around the other problem: an agent is fast, and almost all of the time
+that used to be spent typing is now spent **watching, checking and correcting** — so the tools that
+make watching cheap are the ones that matter.
+
+```
+Python FastAPI backend  ·  React + TypeScript + Tailwind UI  ·  Electron shell
+209 HTTP routes  ·  1,169 checks across 24 test files  ·  no account, telemetry off by default
+```
+
+---
+
 ## 3. Workspaces, worktrees and git
 
 **A folder is a workspace, and a workspace is a session.** The Studio opens the projects Claude

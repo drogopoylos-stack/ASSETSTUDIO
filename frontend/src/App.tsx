@@ -2,7 +2,9 @@ import { Suspense, lazy, useEffect } from "react";
 import ClaudeLoginModal from "./components/ClaudeLoginModal";
 import SideOverlay from "./components/SideOverlay";
 import { ConnectorsHost } from "./components/ConnectorsPanel";
+import { ImageViewHost } from "./components/ImageView";
 import StatusBar from "./components/StatusBar";
+import { useTeamWatch } from "./components/together";
 import Toasts from "./components/Toasts";
 import TopNav from "./components/TopNav";
 import UpdateBanner from "./components/UpdateBanner";
@@ -22,6 +24,7 @@ const PAGES: Record<string, React.LazyExoticComponent<React.FC>> = {
   workflows: lazy(() => import("./pages/Workflows")),
   chat: lazy(() => import("./pages/AskAI")),
   plans: lazy(() => import("./pages/Plans")),
+  team: lazy(() => import("./pages/Team")),
   image: lazy(() => import("./pages/ImageStudio")),
   video: lazy(() => import("./pages/VideoStudio")),
   studio2d: lazy(() => import("./pages/Studio2D")),
@@ -82,6 +85,7 @@ function MainApp() {
   // Mounted here, not in Workspace: a turn usually finishes while you are looking at some
   // other tab, and Workspace is unmounted then.
   useTurnEndNotifier();
+  useTeamWatch();
   useEffect(() => {
     loadPlugins();
     const onPop = () => useStore.setState({ tab: tabFromPath() });
@@ -91,7 +95,7 @@ function MainApp() {
   const effTab = allowed ? tab : "workspace";      // must match the page actually rendered
   const fullWidth = effTab === "mission"; // canvas tab uses the whole window
   // these manage their own full-window layout
-  const fullBleed = effTab === "workspace" || effTab === "chat" || effTab === "workflows" || effTab === "plans" || effTab === "video";
+  const fullBleed = effTab === "workspace" || effTab === "chat" || effTab === "workflows" || effTab === "plans" || effTab === "team" || effTab === "video";
   return (
     <div className="h-screen flex flex-col bg-bg text-text">
       <TopNav showJobProgress={effTab !== "workspace"} />
@@ -119,6 +123,7 @@ function MainApp() {
       <ClaudeLoginModal />
       <SideOverlay />
       <ConnectorsHost />
+      <ImageViewHost />
     </div>
   );
 }

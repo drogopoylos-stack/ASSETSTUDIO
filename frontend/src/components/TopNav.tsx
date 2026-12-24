@@ -3,6 +3,7 @@ import { MoreHorizontal, Sparkles, Square } from "lucide-react";
 import { api } from "../api/client";
 import { activeJobs, TabId, useStore } from "../store/useStore";
 import { cls } from "./ui";
+import { freshOf, useTeam } from "./together";
 import { JobProgress } from "./TopJobProgress";
 
 
@@ -22,6 +23,7 @@ const ALL_TABS: { id: TabId; label: string; short?: string }[] = [
   { id: "mission", label: "Mission Control", short: "Control" },
   { id: "workspace", label: "Workspace" },
   { id: "workflows", label: "Workflows" },
+  { id: "team", label: "Team" },
   { id: "chat", label: "Ask AI" },
   { id: "plans", label: "Plans" },
   { id: "image", label: "Image" },
@@ -47,6 +49,7 @@ export default function TopNav({ showJobProgress }: { showJobProgress: boolean }
   // everything, so the bar never flashes half-empty on launch.
   const TABS = enabledTabs ? ALL_TABS.filter((t) => enabledTabs.includes(t.id)) : ALL_TABS;
   const running = activeJobs(jobs).length;
+  const teamNews = useTeam((s) => freshOf(s.state));
   // feed text-size stepper: shows on Mission Control + Workspace; each has its own size
   const showFont = tab === "mission" || tab === "workspace";
   const fontVal = tab === "workspace" ? wsFont : missionFont;
@@ -86,6 +89,9 @@ export default function TopNav({ showJobProgress }: { showJobProgress: boolean }
             <button key={t.id} className={cls("tab inline-flex items-center gap-1", active && "tab-active")}
               onClick={() => setTab(t.id)} title={t.label}>
               {t.short || t.label}
+              {t.id === "team" && teamNews > 0 && (
+                <span className="text-[10px] bg-brand-600 text-white rounded-full px-1.5" title="New tasks for you">{teamNews}</span>
+              )}
               {t.id === "jobs" && running > 0 && (
                 <span className="text-[10px] bg-brand-600 text-white rounded-full px-1.5">{running}</span>
               )}
@@ -110,6 +116,9 @@ export default function TopNav({ showJobProgress }: { showJobProgress: boolean }
                       tab === t.id && "bg-panel2 text-text")}
                     onClick={() => { setTab(t.id); setMoreOpen(false); }}>
                     {t.label}
+                    {t.id === "team" && teamNews > 0 && (
+                      <span className="ml-auto text-[10px] bg-brand-600 text-white rounded-full px-1.5" title="New tasks for you">{teamNews}</span>
+                    )}
                     {t.id === "jobs" && running > 0 && (
                       <span className="ml-auto text-[10px] bg-brand-600 text-white rounded-full px-1.5">{running}</span>
                     )}

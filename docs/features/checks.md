@@ -427,6 +427,28 @@ not a coding agent.
 1. `GET /api/chat/models` and `GET /api/chat/conversations` answer.
 2. With an OpenRouter key, send "hello". A reply streams. Without a key: "needs a key".
 
+## Phone access and Team
+parts: phone, together, page:team
+modules: phone, phone_away, phone_media, phone_push, together
+
+**What it is.** Your chats on your phone, and a to-do list that you share with another person's
+Studio. Both use one small server on its own port (8778). It is off by default. The main port of
+the Studio stays on this PC.
+
+**Must work:**
+- With the switch off, nothing listens on the phone port.
+- A code connects one phone, one time, for five minutes. After 8 wrong codes it ends.
+- The PC keeps only the hash of a phone's key. `DELETE /api/phone/devices/{device_id}` ends its access.
+- The phone page shows the chats live, sends a message, stops a turn and answers a permission
+  request. The approval mode is always the one that the PC uses.
+- `/api/phone` and `/api/together` answer the Studio on this PC only: a foreign web page gets 403.
+- A task from another person is text and pictures. Nothing runs until you send it to an agent.
+
+**How to check:**
+1. `python backend/phone_test.py` and `python backend/together_test.py` pass.
+2. Settings -> Phone: switch it on, make a code, connect a phone, send a message, remove the phone.
+3. Team: connect two Studios with a code, write a task in one, and see it in the other.
+
 ## Settings, keys, skills and what agents are told
 parts: settings, skills, mcp, tools, page:settings
 modules: keychain, skill_sync

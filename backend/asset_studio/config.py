@@ -284,6 +284,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # hosted, so dictation costs the GPU nothing — exactly when it matters, because the GPU is
     # busy generating assets. Local stays the default: it needs no key and no network.
     "voice_engine": "local",
+    # The phone's own small server (phone.py). Off until the user switches it on in Settings -> Phone.
+    "phone_access": False,
+    "phone_port": 8778,
+    "phone_awake": "work",           # keep the PC awake for the phone: "work" (an agent works), "always", "off"
+    "phone_away": "",                # "cloudflare" or "tailscale": reachable outside the house (phone_away.py)
     # whisper-large-v3 on purpose, NOT -turbo. Turbo is a distilled model and Groq's translations
     # endpoint does not accept it at all — and voice_task defaults to "translate", so turbo would
     # break the one thing this is used for.
