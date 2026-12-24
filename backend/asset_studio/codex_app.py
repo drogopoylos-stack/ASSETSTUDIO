@@ -1178,11 +1178,16 @@ def _skills_note(project_id: str) -> str:
     return "\n".join(lines)
 
 
-def _developer_notes(project_id: str = "") -> str:
+def _developer_notes(project_id: str = "", cwd: str = "") -> str:
     """What a Codex thread is told about the Studio. Codex has no --append-system-prompt; the
     thread's developer instructions are the channel, sent once and cached, where the old path put
     the Claude graph note in front of every single message."""
     parts = []
+    if project_id:
+        from . import delegation
+        peer = delegation.note("codex--" + bare(project_id), cwd)
+        if peer:
+            parts.append(peer)
     if settings.get("cc_graphify"):
         host = str(settings.get("host") or "127.0.0.1")
         if host in ("0.0.0.0", "::"):
@@ -1240,7 +1245,7 @@ def _thread_params(cwd: str, mode: str, model: str, project_id: str = "") -> dic
     p: dict = {"cwd": cwd, "approvalPolicy": approval, "sandbox": MODES[mode_of(mode)][1]}
     if model and model != "default":
         p["model"] = model
-    notes = _developer_notes(project_id)
+    notes = _developer_notes(project_id, cwd)
     if notes:
         p["developerInstructions"] = notes
     mcp = _mcp_config()
@@ -2236,11 +2241,49 @@ def _on_request(srv: AppServer, rid: Any, method: str, p: dict) -> None:
 # ---------------------------------------------------------------------------
 # One-shot runs (the co-agent review after a Claude turn)
 # ---------------------------------------------------------------------------
+class _Where:
+    """What _keep_image needs from a conversation: only where to put the picture."""
+    def __init__(self, cwd: str):
+        self.cwd = cwd
+
+
+def _waiter_rows(item: dict, root: str) -> list[dict]:
+    """One finished step of a one-shot run, as the feed rows its card shows."""
+    typ, at = item.get("type"), time.time()
+    ts = _hms(at)
+    if typ == "commandExecution":
+        return _cmd_events(_slim(item), ts, at, root)
+    if typ == "fileChange":
+        return _file_events(_slim(item), ts, at, root)
+    row = {"kind": "tool", "ts": ts, "at": at, "icon": "tool"}
+    if typ == "webSearch":
+        return [{**row, "tool": "WebSearch", "title": "WebSearch", "icon": "globe", "subtitle": str(item.get("query") or "")[:220]}]
+    if typ == "mcpToolCall":
+        return [{**row, "tool": "mcp", "title": f"{item.get('server')} · {item.get('tool')}"}]
+    if typ == "imageGeneration":
+        rel = str(item.get("studioRel") or item.get("savedPath") or "")
+        return [{**row, "tool": "ImageGen", "title": "Generate image", "ok": bool(rel)},
+                *([{"kind": "text", "ts": ts, "at": at, "text": rel}] if rel else [])]
+    return []
+
+
 def _on_waiter_note(w: dict, method: str, p: dict) -> None:
-    if method == "item/completed":
-        item = p.get("item") or {}
+    item = p.get("item") or {}
+    report = w.get("report")
+    if method == "item/started" and report and item.get("type") == "commandExecution":
+        report.rows(str(item.get("id") or ""), [{"kind": "tool", "ts": "", "at": time.time(), "icon": "terminal", "tool": "Bash",
+                                                 "title": "Shell", "command": _short_cmd(item.get("command"))[:4000]}])
+    elif method == "item/completed":
         if item.get("type") == "agentMessage" and item.get("text"):
             w["texts"].append(str(item["text"]))
+            if report:
+                report("", str(item["text"]))
+        elif report:
+            if item.get("type") == "imageGeneration":
+                item = _keep_image(_Where(w["root"]), item)       # into the folder, where the card can show it
+                if item.get("studioPath"):
+                    w.setdefault("images", []).append(str(item["studioPath"]))
+            report.rows(str(item.get("id") or ""), _waiter_rows(item, w["root"]))
     elif method == "error" and not p.get("willRetry"):
         w["error"] = str((p.get("error") or {}).get("message") or "error")
     elif method == "turn/completed":
@@ -2251,8 +2294,11 @@ def _on_waiter_note(w: dict, method: str, p: dict) -> None:
 
 
 def run_once(cwd: str, prompt: str, model: str = "default", effort: str = "default",
-             timeout: float = 900.0) -> str:
-    """Ask Codex one question in a throwaway conversation and return its answer (read-only)."""
+             timeout: float = 900.0, *, report=None, work: bool = False, strict: bool = False) -> str:
+    """Ask Codex one question in a throwaway conversation and return its answer.
+
+    `work`: it may change files in `cwd` (never outside it). `report` gets each step as it happens.
+    `strict`: refuse a model or an effort that this Codex does not have, instead of its default."""
     if not find_codex():
         return "[Codex is not installed. Install it from the chat box: pick Codex, then Install.]"
     try:
@@ -2264,18 +2310,23 @@ def run_once(cwd: str, prompt: str, model: str = "default", effort: str = "defau
         return "[Codex is not installed.]"
     if not ready_to_chat(acct):
         return "[Codex is not signed in. Sign in from the chat box: pick Codex, then Sign in.]"
-    model, _note = fit_model(model)
-    tp = _thread_params(cwd, "read-only", model)
+    asked, (model, other) = model, fit_model(model)
+    if strict and other:
+        return f"[Codex does not offer the model {asked}. Nothing started.]"
+    if strict and effort and effort != "default" and fit_effort(model, effort) != effort:
+        return f"[Codex does not offer the effort {effort} for this model. Nothing started.]"
+    mode = "ask" if work else "read-only"
+    tp = _thread_params(cwd, mode, model)
     tp["ephemeral"] = True
     try:
         r = srv.request("thread/start", tp, timeout=60) or {}
     except RpcError as e:
         return f"[Codex could not start a conversation: {e.message}]"
     tid = str(((r.get("thread") or {}).get("id")) or "")
-    w = {"ev": threading.Event(), "texts": [], "error": ""}
+    w = {"ev": threading.Event(), "texts": [], "error": "", "root": cwd, "report": report}
     _WAITERS[tid] = w
     try:
-        approval, pol = _policy("read-only")
+        approval, pol = _policy(mode)
         params = {"threadId": tid, "input": _inputs(prompt, None), "approvalPolicy": "never", "sandboxPolicy": pol}
         if model and model != "default":
             params["model"] = model
@@ -2292,6 +2343,8 @@ def run_once(cwd: str, prompt: str, model: str = "default", effort: str = "defau
         text = "\n\n".join(w["texts"]).strip()
         if w["error"] and not text:
             return f"[Codex: {w['error']}]"
+        if w.get("images"):          # the caller sees only this text, so a picture is named in it
+            text = (text + "\n\nPictures made:\n" + "\n".join("- " + x for x in w["images"])).strip()
         return text or "[no answer]"
     except RpcError as e:
         return f"[Codex: {e.message}]"
@@ -3049,7 +3102,8 @@ def events_for(thread_id: str, pid: str, root: str = "", tail_bytes: int = 0) ->
         at = float(r.get("at") or 0)
         ts = _hms(at)
         if t == "user":
-            text = str(r.get("text") or "")
+            from .delegation import without_hint
+            text = without_hint(str(r.get("text") or ""))
             ims = r.get("images") or []
             if ims:
                 rels = []
@@ -3296,9 +3350,10 @@ def feed(project_id: str, limit: int = 150, session: str = "", kinds: str = "") 
         pass
     working = bool(c and (c.working or c.approvals))
     subs = sum(1 for s in (c.subs.values() if c else []) if s.get("running"))
+    from . import delegation
     return {"btw_pending": "", "lines": events[-limit:], "working": working,
             "tokens": max(0, (c.out_now - c.out_base)) if c and c.working else 0,
-            "agents_active": subs, "agent": "", "agent_log": "", "companions": {}, "session": tid,
+            "agents_active": subs, "agent": "", "agent_log": "", "companions": delegation.state("codex--" + pid, tid) if tid else {}, "session": tid,
             "awaiting_input": bool(c and c.approvals)}
 
 

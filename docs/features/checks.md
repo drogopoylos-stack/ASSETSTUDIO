@@ -449,6 +449,36 @@ the Studio stays on this PC.
 2. Settings -> Phone: switch it on, make a code, connect a phone, send a message, remove the phone.
 3. Team: connect two Studios with a code, write a task in one, and see it in the other.
 
+## Tasks for another provider's agent
+parts: delegate
+modules: delegation
+
+**What it is.** The user asks the chat to give a task to GPT, DeepSeek, Claude or an added
+provider. The chat's agent posts it to `/api/delegate`, and the Studio runs that agent in the same
+folder. The answer goes back to the chat and shows as a card.
+
+**Must work:**
+- The delegate can edit files only when the chat runs in a mode that edits without a question.
+- A Claude or DeepSeek delegate has no shell. A GPT delegate writes only in the folder of the chat.
+- A task belongs to one chat: another chat's token cannot read it.
+- The card, the Subagents panel, the pane and the count on the rail show the same task.
+- `cc_delegate` off: the agent is not told about it, and the endpoint refuses.
+
+**How to check:**
+1. `python backend/delegation_test.py` passes.
+2. Ask a Claude chat: "give this to GPT". A card "OpenAI Codex" comes, then the answer.
+
+## Only this PC may call the main port
+modules: origin_guard
+
+**What it is.** The API has no password, so a web page from another site must not reach it.
+
+**Must work:**
+- A request or a WebSocket with a foreign `Origin`, or with a foreign name in `Host`, gets 403.
+- Agents, curl, the Studio's window and a game on another localhost port keep their access.
+
+**How to check:** `python backend/origin_guard_test.py` passes.
+
 ## Settings, keys, skills and what agents are told
 parts: settings, skills, mcp, tools, page:settings
 modules: keychain, skill_sync

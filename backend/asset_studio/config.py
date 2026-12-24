@@ -260,6 +260,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # A subagent type per model and effort, so "send an Opus 5.6 agent at xhigh" launches exactly that
     # (agent_profiles.py).
     "cc_agent_profiles": True,
+    # A chat can give a task to another provider's agent: GPT, DeepSeek, Claude (delegation.py).
+    "cc_delegate": True,
     # The Game Review panel of a workspace (game_review.py). Reads files; costs no tokens.
     "game_dashboard": True,
     # Fast mode: Claude Opus with faster output (it does NOT drop to a smaller model). Applies to

@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import FRONTEND_DIST, settings
 from .events import bus
+from .origin_guard import LOCAL_ORIGIN, OriginGuard
 from .jobs.queue import queue
 from .models import ProgressEvent, WSEventType
 from .routers import agent, catalog, jobs, mission, providers, system
@@ -51,6 +52,7 @@ from .routers import worktrees as worktrees_router
 from .routers import mcp as mcp_router
 from .routers import phone as phone_router
 from .routers import together as together_router
+from .routers import delegate as delegate_router
 from .routers import codex as codex_router
 from .routers import deepseek_creator as deepseek_creator_router
 from .routers import antigravity as antigravity_router
@@ -62,10 +64,11 @@ app = FastAPI(title="Asset Studio", version=__version__)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # local-first single-user; Electron + Vite dev server
+    allow_origin_regex=LOCAL_ORIGIN,      # games and tools on other ports of this PC; see origin_guard.py
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(OriginGuard)           # outside CORS: a foreign page is refused, not only unread
 
 for r in (system.router, providers.router, jobs.router, catalog.router,
           settings_router.router, agent.router, mission.router,
@@ -77,7 +80,7 @@ for r in (system.router, providers.router, jobs.router, catalog.router,
           review_router.router, worktrees_router.router, git_router.router,
           web_router.router, live_router.router, live_stream_router.router, engine_router.router,
           tools_router.router, mcp_router.router, codex_router.router,
-          phone_router.router, together_router.router, polyhaven_router.router,
+          phone_router.router, together_router.router, delegate_router.router, polyhaven_router.router,
           refs_router.router, polypizza_router.router, gamemodel_router.router,
           deepseek_creator_router.router, antigravity_router.router, local_servers_router.router,
           ws.router):
@@ -445,6 +448,11 @@ async def _shutdown():
         together.stop()
         await asyncio.to_thread(phone.stop)
         await asyncio.to_thread(phone_away.pause)
+    except Exception:
+        pass
+    try:
+        from . import delegation
+        delegation.shutdown()
     except Exception:
         pass
     if SECONDARY:

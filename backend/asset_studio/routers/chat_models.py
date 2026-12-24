@@ -22,7 +22,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from .. import chat_providers, keychain, openai_bridge
+from .. import chat_providers, delegation, keychain, openai_bridge
 
 router = APIRouter(prefix="/api", tags=["models"])
 
@@ -196,7 +196,7 @@ bridge = APIRouter(prefix="/api/bridge", tags=["bridge"])
 
 
 def _bridge_provider(pid: str) -> dict:
-    p = chat_providers.get(pid)
+    p = delegation.bridge_provider() if pid == delegation.DEEPSEEK_BRIDGE else chat_providers.get(pid)
     if not p:
         raise HTTPException(404, f"no provider {pid!r}")
     if str(p.get("protocol")) != "openai" and not p.get("force_stream"):
@@ -600,7 +600,7 @@ async def bridge_messages(pid: str, request: Request):
     if str(p.get("protocol")) != "openai":
         return await _anthropic_relay(p, pid, request, body)
     model = _resolve_model(body, p)
-    key = _next_key(pid, request)      # a local server needs none and gets ""
+    key = p.get("key") or _next_key(pid, request)      # a local server needs none and gets ""
     url = str(p["base_url"]).rstrip("/") + "/chat/completions"
     payload = openai_bridge.to_openai(body, model)
     headers = openai_bridge.upstream_headers(key, p)

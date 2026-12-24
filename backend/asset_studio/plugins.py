@@ -92,6 +92,10 @@ PLUGINS: list[dict[str, Any]] = [
      "label": "Agents by model and effort",
      "desc": "Lets you ask for \"an Opus 5.6 agent at xhigh\": every model and effort becomes a subagent "
              "the chat can start by name."},
+    {"id": "cc_delegate", "kind": "service", "group": "Chat helpers", "setting": "cc_delegate",
+     "label": "Tasks for other providers",
+     "desc": "Say \"give this to GPT\" or \"let DeepSeek check it\": the chat's agent starts that agent, you see "
+             "its card, and the answer comes back to the chat. It can edit files only if the chat can."},
     {"id": "game_dashboard", "kind": "service", "group": "Workspace", "setting": "game_dashboard",
      "label": "Game review",
      "desc": "A workspace panel with the project's models, pictures, sounds and video, to approve or "

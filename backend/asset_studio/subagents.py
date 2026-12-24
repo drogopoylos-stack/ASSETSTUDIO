@@ -1236,8 +1236,8 @@ def running_everywhere() -> dict:
     # disagree again. Its feed is known without reading anything.
     delegating: set = set()
     try:
-        from . import delegates
-        delegating = set(delegates.running_by_feed())
+        from . import delegates, delegation
+        delegating = {*delegates.running_by_feed(), *delegation.running_counts()}
     except Exception:
         pass
     from . import cli_agents

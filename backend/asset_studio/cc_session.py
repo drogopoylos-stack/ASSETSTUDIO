@@ -36,7 +36,7 @@ from . import model_access
 from . import hook_events
 from . import web_tools
 from . import cache_guard, mcp_switches
-from . import agent_profiles, claude_accounts, side_question
+from . import agent_profiles, claude_accounts, delegation, side_question
 
 SESS_DIR = DATA_DIR / "sessions"
 SESS_DIR.mkdir(parents=True, exist_ok=True)
@@ -508,7 +508,7 @@ def live_status() -> dict:
         # The COUNT only. Not the busy flag: the turn that ordered the picture may well have
         # finished, and calling the conversation busy would hold back the composer and the
         # "open a second agent here" check for work that is not the agent's own thread.
-        for fid, n in delegates.running_by_feed().items():
+        for fid, n in [*delegates.running_by_feed().items(), *delegation.running_counts().items()]:
             bare = engines.bare_folder(fid)
             for key in {fid, bare}:
                 fanout[key] = fanout.get(key, 0) + n
@@ -1181,6 +1181,8 @@ def agent_notes_catalog(cwd: str = "") -> dict:
          "tokens": size(_autolearn_note), "why": "Bank reusable build patterns as skills while the agent works."},
         {"key": "cc_blender_kiln", "label": "Blender kiln", "group": "studio", "default": dflt("cc_blender_kiln", False),
          "tokens": size(_blender_kiln_note), "why": "The Blender MCP pipeline: source, generate, clean, texture, export."},
+        {"key": "cc_delegate", "label": "Tasks for other providers", "group": "studio", "default": dflt("cc_delegate", True),
+         "tokens": size(lambda: delegation.note("example", "example", token="0" * 24)), "why": "The agent can give a task to GPT, DeepSeek or Claude when you ask for it, and you see the card. New conversations get it; a chat that already runs gets it with the first message that asks."},
         {"key": "cc_1m", "label": "1M context", "group": "studio", "default": dflt("cc_1m", True),
          "tokens": size(lambda: _context_window_note("claude-fable-5-1[1m]")), "why": "Allows 1M context. Off limits new Claude sessions to 200k, including native 1M models."},
         {"key": "cc_fable_efficient", "label": "Token economy", "group": "studio", "default": dflt("cc_fable_efficient", True),
@@ -2317,6 +2319,9 @@ def _claude_stream_args(exe: str, session_id: Optional[str], model: str,
     conn_note = mcp_switches.note()
     if project_id and conn_note:
         notes.append(conn_note)
+    peer_note = delegation.note(project_id, cwd)
+    if peer_note:
+        notes.append(peer_note)
     # Two conditions, and the second is the one that was missing: the note only exists when a
     # generator is actually switched on. Turning the tabs off used to hide the buttons while
     # still telling the agent the API was there.
@@ -5306,6 +5311,8 @@ def send(
     # Claude: stream the message into a persistent session so several can be fired
     # back-to-back without a respawn (VS Code-style). Other CLIs run one-shot.
     if agent == "claude" and settings.get("cc_streaming", True):
+        if not new_session and not steer:
+            message += delegation.hint(project_id, cwd, user_msg)
         return _start_companions(
             _send_streaming(project_id, message, cwd, model, permission_mode, fork,
                             effort, exe, new_session, session, newest_session, steer=steer,
@@ -5395,6 +5402,8 @@ def _send_codex(project_id: str, message: str, model: str, permission_mode: str,
             graphify_index.refresh(cwd)
         except Exception:
             pass
+    if not new_session and not steer:
+        message += delegation.hint("codex--" + project_id, cwd, message)
     return codex_app.send(project_id, message, cwd, model=model, effort=effort, mode=permission_mode,
                           images=images, new_session=new_session, session=session,
                           fast=bool(settings.get("codex_fast")), planner=bool(settings.get("codex_planner")),

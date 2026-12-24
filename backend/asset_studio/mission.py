@@ -30,6 +30,7 @@ from pydantic import BaseModel
 
 from . import fsutil
 from . import perf
+from . import delegation
 from . import engines
 from .coalesce import coalesced
 from .config import DATA_DIR, settings
@@ -3214,14 +3215,14 @@ def project_subagents(project_id: str, session: str = "", with_files: bool = Fal
     """
     from . import delegates
     if engines.native(project_id):
-        return delegates.merge(project_id, engines.native(project_id).subagents(project_id))
+        return delegation.merge(project_id, delegates.merge(project_id, engines.native(project_id).subagents(project_id)), session)
     from . import cli_agents, subagents
     data = subagents.list_for(project_id, session=session, with_files=with_files)
     # And the third kind: another model's CLI, launched by the agent from the shell. The /studio
     # skill draws every panel that way, so without this the panel stays empty for the whole of a
     # comic — the longest-running delegation the Studio has.
     data = cli_agents.merge(project_id, data, session=session)
-    return delegates.merge(project_id, data)
+    return delegation.merge(project_id, delegates.merge(project_id, data), session)
 
 
 def project_subagent(project_id: str, agent_id: str, limit: int = 400) -> dict:
@@ -3230,7 +3231,7 @@ def project_subagent(project_id: str, agent_id: str, limit: int = 400) -> dict:
     # A job this conversation handed to another engine (a GPT image model, ComfyUI, Tripo) is a
     # delegation with no transcript of its own; its timeline is the job's log. `None` means the
     # id is not one of those, and the engine's own reader answers.
-    own = delegates.detail(project_id, agent_id, limit=limit)
+    own = delegation.detail(project_id, agent_id) or delegates.detail(project_id, agent_id, limit=limit)
     if own is not None:
         return own
     from . import cli_agents
@@ -3330,13 +3331,13 @@ def project_feed(project_id: str, limit: int = 150, session: str = "", kinds: st
         if typ == "user":
             uid = o.get("uuid") or ""   # lets the UI rewind the conversation to this message
             if isinstance(c, str) and c.strip():
-                events.append({"kind": "user", "ts": ts, "text": _clean(c), "id": uid})
+                events.append({"kind": "user", "ts": ts, "text": _clean(delegation.without_hint(c)), "id": uid})
             elif isinstance(c, list):
                 for b in c:
                     if not isinstance(b, dict):
                         continue
                     if b.get("type") == "text" and (b.get("text") or "").strip():
-                        events.append({"kind": "user", "ts": ts, "text": _clean_md(b["text"]), "id": uid})
+                        events.append({"kind": "user", "ts": ts, "text": _clean_md(delegation.without_hint(b["text"])), "id": uid})
                     elif b.get("type") == "tool_result":
                         # A subagent's result belongs on the card that announced it, not in a
                         # wall of text under it — the raw result is the same paragraph again.
@@ -3435,7 +3436,7 @@ def project_feed(project_id: str, limit: int = 150, session: str = "", kinds: st
         from . import cc_session
         last_ag = cc_session.last_agent(project_id)
         agent_log = cc_session.log_tail(project_id) if (last_ag and last_ag != "claude") else ""
-        companions = cc_session.companion_state(project_id)
+        companions = {**cc_session.companion_state(project_id), **delegation.state(project_id, newest.stem)}
     except Exception:
         last_ag, agent_log, companions = "", "", {}
     # A /btw written but not yet consumed by the hook. Surfacing it makes the note visible the

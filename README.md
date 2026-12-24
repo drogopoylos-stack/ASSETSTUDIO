@@ -130,6 +130,10 @@ Switch **notifications** on with the bell: the phone tells you when a turn ends 
 
 Phone access is off by default and has its own port (8778); the Studio's main port stays on this PC. Without **Use it anywhere** the phone works only on your Wi-Fi, without encryption and without the microphone. Cloudflare can read what passes through it, as for every site behind it; Tailscale cannot.
 
+### Give a task to another provider's agent
+
+Say it in the chat: "give this to GPT", "let DeepSeek check it", or in a GPT chat "ask Claude". The Studio starts that agent in the same folder. Its card shows in the chat, **Open pane** shows each step, and the answer goes back to the agent you talk to. It can edit files only when the chat itself edits without a question. The switch is in **Settings**: search for "other providers".
+
 ### Work together
 
 The **Team** tab connects your Studio with another person's. One of you makes a code, the other one pastes it. The one who makes the code needs an address (the same **Use it anywhere** as for the phone, with their own account); the other one needs nothing. On the same Wi-Fi no address is necessary.

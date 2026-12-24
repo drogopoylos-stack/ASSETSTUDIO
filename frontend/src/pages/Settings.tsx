@@ -1655,6 +1655,7 @@ function PlanningPane() {
   const [phaseArchive, setPhaseArchive] = useState(true);
   const [engineSubs, setEngineSubs] = useState(false);
   const [agentProfiles, setAgentProfiles] = useState(true);
+  const [delegate, setDelegate] = useState(true);
   const [liveOn, setLiveOn] = useState(true);
   const [liveWhy, setLiveWhy] = useState("");
   const [liveTabs, setLiveTabs] = useState<{ project: string; engine: string; url: string }[]>([]);
@@ -1672,6 +1673,7 @@ function PlanningPane() {
       setPhaseArchive(st?.cc_phase_archive !== false);
       setEngineSubs(!!st?.cc_engine_subagents);
       setAgentProfiles(st?.cc_agent_profiles !== false);   // on unless explicitly off
+      setDelegate(st?.cc_delegate !== false);
       setReviewQuality(st?.cc_review_quality || "normal");
       setReviewGpu(st?.cc_review_gpu !== false);
     }).catch(() => {});
@@ -1797,6 +1799,21 @@ function PlanningPane() {
             prompt is not shared with the main session's cache. Most subagents search and read code.
             Off: a subagent gets one line that says where the notes are, and the agent that needs the
             engine reads them itself. On: every subagent gets them in full. Off by default.
+          </span>
+        </span>
+      </label>
+
+      <label className="flex items-start gap-2 cursor-pointer select-none mt-4">
+        <input type="checkbox" className="mt-0.5" checked={delegate}
+          onChange={(e) => { setDelegate(e.target.checked); save({ cc_delegate: e.target.checked },
+            e.target.checked ? "Tasks for other providers on. New conversations can use it."
+                             : "Tasks for other providers off."); }} />
+        <span>
+          <span className="text-sm">Tasks for other providers: GPT, DeepSeek, Claude</span>
+          <span className="block text-xs text-muted mt-0.5 max-w-xl">
+            Tell the chat "give this to GPT" or "let DeepSeek check it". The chat's agent starts that agent
+            in the same folder, you see its card and its steps, and the answer comes back to the chat. It can
+            edit files only if the chat can edit without a question.
           </span>
         </span>
       </label>
@@ -2125,6 +2142,7 @@ const FIND: Find[] = [
   { label: "Free RAM floor", pane: "cost", also: "memory freeze page file out of memory oom local min_free_ram_gb", what: "A local job is refused when free system memory is below this." },
   { label: "Free disk floor", pane: "cost", also: "space full min_free_gb storage", what: "Every generation is refused when free disk space is below this." },
   { label: "One local job at a time", pane: "cost", also: "serialize gpu queue concurrency offload comfyui vram", what: "Local jobs run one at a time so two do not share the one card." },
+  { label: "Tasks for other providers", pane: "planning", also: "delegate gpt codex deepseek claude subagent hand over ask", what: "A chat gives a task to another provider's agent and gets the answer back." },
   { label: "Coding agents", pane: "agents", also: "claude account switch codex gemini cursor terminal cli", what: "Somebody else's CLI, in a box of its own." },
 ];
 

@@ -101,6 +101,7 @@
    "settings": [],
    "tests": [
     "features_map_test.py",
+    "origin_guard_test.py",
     "restart_test.py",
     "stability_test.py"
    ]
@@ -458,10 +459,13 @@
    "programs": [],
    "purpose": "Chat providers + the OpenAI translation bridge.",
    "settings": [
+    "cc_delegate",
     "host",
     "port"
    ],
-   "tests": []
+   "tests": [
+    "delegation_test.py"
+   ]
   },
   "codex": {
    "endpoints": [
@@ -550,6 +554,7 @@
     "codex_app_test.py",
     "codex_panels_test.py",
     "codex_rail_test.py",
+    "delegation_test.py",
     "engines_test.py",
     "extra_mcp_test.py",
     "phone_test.py",
@@ -602,6 +607,35 @@
    "settings": [],
    "tests": [
     "deepseek_creator_test.py"
+   ]
+  },
+  "delegate": {
+   "endpoints": [
+    {
+     "function": "start",
+     "method": "POST",
+     "path": "/api/delegate",
+     "summary": "Start a task, or read one when `job_id` is there."
+    },
+    {
+     "function": "result",
+     "method": "GET",
+     "path": "/api/delegate",
+     "summary": "Wait up to 50 s for a task."
+    }
+   ],
+   "file": "backend/asset_studio/routers/delegate.py",
+   "pages": [],
+   "prefixes": [
+    "/api/delegate"
+   ],
+   "programs": [],
+   "purpose": "/api/delegate: a chat's agent gives a task to another provider's agent (see delegation.py).",
+   "settings": [
+    "cc_delegate"
+   ],
+   "tests": [
+    "delegation_test.py"
    ]
   },
   "engine": {
@@ -1662,6 +1696,7 @@
     "connector_switches_test.py",
     "deepseek_test.py",
     "delegates_test.py",
+    "delegation_test.py",
     "engine_parity_test.py",
     "engines_test.py",
     "graph_hook_test.py",
@@ -1806,6 +1841,7 @@
     "connector_switches_test.py",
     "deepseek_test.py",
     "delegates_test.py",
+    "delegation_test.py",
     "engine_parity_test.py",
     "engines_test.py",
     "graph_hook_test.py",
@@ -2352,6 +2388,7 @@
     "boost_test.py",
     "codex_account_test.py",
     "deepseek_test.py",
+    "delegation_test.py",
     "engine_fixes_test.py",
     "graph_scope_test.py",
     "install_test.py",
@@ -3323,6 +3360,7 @@
     "features_map_test.py",
     "live_status_test.py",
     "local_servers_test.py",
+    "origin_guard_test.py",
     "queue_guard_test.py",
     "restart_test.py",
     "rtk_test.py",
@@ -3408,6 +3446,7 @@
     "connector_switches_test.py",
     "deepseek_test.py",
     "delegates_test.py",
+    "delegation_test.py",
     "engine_parity_test.py",
     "engines_test.py",
     "extra_mcp_test.py",
@@ -3505,6 +3544,7 @@
     "codex_runs_test.py",
     "deepseek_creator_test.py",
     "deepseek_test.py",
+    "delegation_test.py",
     "engine_parity_test.py",
     "engines_test.py",
     "extra_mcp_test.py",
@@ -3880,6 +3920,32 @@
    "title": "Phone access and Team"
   },
   {
+   "id": "tasks-for-another-provider-s-agent",
+   "modules": [
+    "delegation"
+   ],
+   "parts": [
+    "delegate"
+   ],
+   "smoke": [],
+   "tests": [
+    "delegation_test.py"
+   ],
+   "title": "Tasks for another provider's agent"
+  },
+  {
+   "id": "only-this-pc-may-call-the-main-port",
+   "modules": [
+    "origin_guard"
+   ],
+   "parts": [],
+   "smoke": [],
+   "tests": [
+    "origin_guard_test.py"
+   ],
+   "title": "Only this PC may call the main port"
+  },
+  {
    "id": "settings-keys-skills-and-what-agents-are-told",
    "modules": [
     "keychain",
@@ -3910,6 +3976,7 @@
     "codex_panels_test.py",
     "connector_switches_test.py",
     "deepseek_test.py",
+    "delegation_test.py",
     "engine_fixes_test.py",
     "engine_parity_test.py",
     "engines_test.py",
@@ -4493,6 +4560,16 @@
     "False"
    ],
    "label": "Debugger"
+  },
+  "cc_delegate": {
+   "areas": [
+    "chat_models",
+    "delegate"
+   ],
+   "defaults": [
+    "True"
+   ],
+   "label": ""
   },
   "cc_engine_on_demand": {
    "areas": [],
@@ -5531,6 +5608,26 @@
     "pages": [],
     "summary": "Work handed to ANOTHER engine, shown as the subagent it is."
    },
+   "delegation_test.py": {
+    "areas": [
+     "chat_models",
+     "codex",
+     "delegate",
+     "mission",
+     "plans",
+     "settings"
+    ],
+    "modules": [
+     "agents",
+     "cc_session",
+     "codex_app",
+     "deepseek_session",
+     "delegation",
+     "mission"
+    ],
+    "pages": [],
+    "summary": "Tasks for another provider's agent, with local stand-ins for every provider."
+   },
    "detail_test.py": {
     "areas": [
      "engine",
@@ -6029,6 +6126,17 @@
     ],
     "pages": [],
     "summary": "The open path cannot hang, and it says what really went wrong."
+   },
+   "origin_guard_test.py": {
+    "areas": [
+     "app"
+    ],
+    "modules": [
+     "main",
+     "origin_guard"
+    ],
+    "pages": [],
+    "summary": "A web page from another site gets nothing from the Studio; this PC's own pages and agents do."
    },
    "perf_test.py": {
     "areas": [
