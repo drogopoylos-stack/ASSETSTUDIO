@@ -23,4 +23,5 @@ Get-ChildItem -LiteralPath (Join-Path $studioDir 'backend/asset_studio/vendor/co
 $workflows = Join-Path $ComfyDir 'user/default/workflows'
 New-Item -ItemType Directory -Path $workflows -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $studioDir 'frontend/public/minimax-director.json') -Destination (Join-Path $workflows 'Asset Studio - MiniMax Director.json') -Force
+Copy-Item -Path (Join-Path $studioDir 'backend/asset_studio/vendor/h3_workflows/*.json') -Destination $workflows -Force
 Write-Host 'Director installed. Restart ComfyUI. Model weights are installed separately.'
