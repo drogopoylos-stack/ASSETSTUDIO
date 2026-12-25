@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sys
 import types
+from importlib.util import find_spec
 from pathlib import Path
 
 import numpy as np
@@ -81,15 +82,13 @@ class TripoSRProvider(Provider):
     ]
 
     def is_available(self) -> tuple[bool, str]:
-        try:
-            import torch  # noqa: F401
-        except Exception:
-            return False, "Local 3D needs PyTorch (pip install torch --index-url …/cu124)."
+        # find_spec, not import: every provider list calls this, and importing torch keeps
+        # ~400 MB in the backend until it restarts. run() imports it when a job needs it.
         if not (_REPO / "tsr").exists():
             return False, "TripoSR not installed (clone into backend/third_party/TripoSR)."
-        try:
-            import mcubes  # noqa: F401
-        except Exception:
+        if find_spec("torch") is None:
+            return False, "Local 3D needs PyTorch (pip install torch --index-url …/cu124)."
+        if find_spec("mcubes") is None:
             return False, "pip install PyMCubes (mesh extraction without a compiler)."
         return True, ""
 

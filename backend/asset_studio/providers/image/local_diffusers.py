@@ -11,6 +11,10 @@ is strongly recommended; CPU works but is very slow.
 """
 from __future__ import annotations
 
+import shutil
+import sys
+from importlib.util import find_spec
+
 from ...models import AssetType, ProviderKind, ProviderParam, StageType
 from ..base import JobContext, Provider, slugify
 
@@ -54,16 +58,18 @@ class DiffusersImageProvider(Provider):
 
     # --- availability ------------------------------------------------------
     def is_available(self) -> tuple[bool, str]:
-        try:
-            import torch
-        except Exception:
+        # Never import torch here: every provider list calls this, and the import keeps
+        # ~400 MB in the backend until it restarts. Ask torch only if a job loaded it already.
+        if find_spec("torch") is None:
             return False, "pip install torch diffusers accelerate (heavy, needs CUDA)"
+        torch = sys.modules.get("torch")
         try:
-            if not torch.cuda.is_available():
-                # runnable on CPU, but warn that it will be slow
-                return True, "No CUDA GPU detected — generation will run on CPU and be very slow."
+            has_gpu = torch.cuda.is_available() if torch else shutil.which("nvidia-smi") is not None
         except Exception:
-            return True, ""
+            has_gpu = True
+        if not has_gpu:
+            # runnable on CPU, but warn that it will be slow
+            return True, "No CUDA GPU detected — generation will run on CPU and be very slow."
         return True, ""
 
     # --- pipeline cache ----------------------------------------------------
