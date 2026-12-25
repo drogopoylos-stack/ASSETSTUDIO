@@ -57,6 +57,7 @@ class Accounts(unittest.TestCase):
         self.cli = {}
         patches = [
             patch.object(ca, "_META", root / "accounts.json"), patch.object(ca, "_LOGIN_ROOT", root / "login"),
+            patch.object(ca, "_AGENT_ROOT", root / "agents"),
             patch.object(keychain, "set_key", self.vault.__setitem__), patch.object(keychain, "get_key", self.vault.get),
             patch.object(keychain, "delete_key", lambda k: self.vault.pop(k, None)),
             patch.object(claude_auth, "_cli_status", lambda force=False: self.cli),
@@ -222,6 +223,61 @@ class Accounts(unittest.TestCase):
         ca.cancel_add()
         self.assertFalse(folder.exists())
         self.assertFalse(ca.login_status()["pending"])
+
+    def sign_agent(self, aid, who):
+        with patch.object(claude_auth, "open_login", lambda config_dir="": {"ok": True, "proc": Proc()}):
+            self.assertTrue(ca.add(agent_for=aid)["ok"])
+        folder = ca._login["dir"]
+        self.assertTrue(ca.login_status()["agent"])        # still open, and it says for which account
+        put(folder, who)
+        r = ca.login_status()
+        self.assertFalse(folder.exists())
+        return r
+
+    def test_numbers_stay_after_a_switch(self):
+        a, b = self.two()
+        want = {a: 1, b: 2}
+        self.assertEqual({r["id"]: r["number"] for r in ca.listing()["accounts"]}, want)
+        self.assertTrue(ca.switch(a)["ok"])
+        self.assertEqual({r["id"]: r["number"] for r in ca.listing()["accounts"]}, want)
+        ca.forget(b)
+        put(HOME, "three")
+        ca.sync()
+        self.assertEqual(sorted(r["number"] for r in ca.listing()["accounts"]), [1, 2])
+
+    def test_a_task_uses_its_own_account_and_login(self):
+        a, b = self.two()
+        with self.assertRaisesRegex(ValueError, "no valid sign-in"):
+            ca.agent_env(1, {})
+        with self.assertRaisesRegex(ValueError, "no Claude account 7"):
+            ca.agent_env(7, {})
+        (HOME / "CLAUDE.md").write_text("my rules")
+        self.addCleanup((HOME / "CLAUDE.md").unlink)
+        self.assertEqual(self.sign_agent(a, "one")["agent"], 1)
+        self.assertEqual(live(), "tok-two")                # the login in use did not move
+        self.assertEqual({r["number"]: r["agent"] for r in ca.listing()["accounts"]}, {1: True, 2: False})
+        env = ca.agent_env(1, {"PATH": "x", "ANTHROPIC_API_KEY": "k", "CLAUDE_CODE_OAUTH_TOKEN": "t",
+                               "ANTHROPIC_BASE_URL": "u", "CLAUDE_CONFIG_DIR": str(HOME)})
+        home = Path(env.pop("CLAUDE_CONFIG_DIR"))
+        self.assertEqual((env, home), ({"PATH": "x"}, ca._AGENT_ROOT / a))
+        self.assertEqual((home / "CLAUDE.md").read_text(), "my rules")
+        self.assertNotIn("tok-", json.dumps(ca.listing()))
+        ca.forget(a)
+        self.assertFalse(home.exists())
+
+    def test_agent_sign_in_refuses_the_wrong_account_and_an_old_login(self):
+        a, b = self.two()
+        r = self.sign_agent(a, "two")
+        self.assertFalse(r["success"])
+        self.assertIn("two@example.com", r["error"])
+        self.assertFalse(ca._agent_ready(a))
+        self.sign_agent(a, "one")
+        self.assertTrue(ca._agent_ready(a))
+        put(ca._AGENT_ROOT / a, "two")                     # somebody signed in there with another account
+        self.assertFalse(ca._agent_ready(a))
+        put(ca._AGENT_ROOT / a, "one", expires=1000)
+        self.assertFalse(ca._agent_ready(a))
+        self.assertFalse(ca.add(agent_for="gone")["ok"])
 
     def test_forget(self):
         a, b = self.two()

@@ -57,6 +57,12 @@ def claude_account_add():
     return claude_accounts.add()
 
 
+@router.post("/claude/accounts/agent")
+def claude_account_agent(body: AccountBody):
+    """Sign in to a saved account once more, for tasks that a chat sends to it by number."""
+    return claude_accounts.add(agent_for=body.account)
+
+
 @router.post("/claude/accounts/add/cancel")
 def claude_account_add_cancel():
     return claude_accounts.cancel_add()

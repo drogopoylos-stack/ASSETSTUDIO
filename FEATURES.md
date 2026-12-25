@@ -8,7 +8,7 @@ This file is made from the code. A git hook builds it again on each commit, and 
 - Everything else - every route, page, setting, program and test - is read from the code.
 - `scripts/features/verify.py` checks a running installation against this file.
 
-**Size:** 19 features, 42 API groups with 365 endpoints, 21 UI pages, 105 settings, 153 test suites.
+**Size:** 19 features, 42 API groups with 367 endpoints, 21 UI pages, 105 settings, 155 test suites.
 
 ## How to check an installation
 
@@ -206,7 +206,7 @@ Code: `frontend/src/App.tsx` and 63 files it loads
 
 > The frame around every page: the top bar of tabs, the status bar, the Claude login prompt, the update banner and the notifications.
 
-- API groups it calls: `auth`, `engine`, `jobs`, `local_servers`, `mcp`, `mission`, `review`, `settings`, `system`, `workspace`
+- API groups it calls: `auth`, `delegate`, `engine`, `jobs`, `local_servers`, `mcp`, `mission`, `review`, `settings`, `system`, `workspace`
 - Tests: `test:agenttokens`, `test:freemem`, `test:needsyou`, `test:uiprefs`
 
 #### UI `page:dashboard` - Dashboard (tab)
@@ -260,7 +260,7 @@ project on the machine.
 
 **Backend modules:** `cc_session`, `session_keeper`, `live_notes`, `side_question`, `mcp_switches`, `agent_profiles`, `claude_accounts`, `game_review`, `review_sources`, `image_gallery`, `btw_hook`, `session_hook`, `hook_events`, `checkpoints`, `scheduled`, `output_styles`, `model_access`, `turns`, `spend`
 
-**Test suites for this feature:** `adopt_sig_test.py`, `agent_profiles_test.py`, `agent_tokens_test.py`, `agent_tools_test.py`, `agents_parallel_test.py`, `attention_test.py`, `boost_test.py`, `cache_guard_test.py`, `cc_control_test.py`, `claude_accounts_test.py`, `claude_compact_test.py`, `claude_login_test.py`, `cmdline_fit_test.py`, `codex_account_test.py`, `codex_app_test.py`, `codex_panels_test.py`, `codex_rail_test.py`, `connector_switches_test.py`, `deepseek_test.py`, `delegates_test.py`, `delegation_test.py`, `engine_parity_test.py`, `engines_test.py`, `extra_mcp_test.py`, `graph_hook_test.py`, `hook_events_test.py`, `install_test.py`, `keeper_live_test.py`, `keeper_test.py`, `live_status_test.py`, `live_test.py`, `mcp_engine_test.py`, `model_access_test.py`, `model_cmd_test.py`, `models_test.py`, `navigate_test.py`, `perf_test.py`, `phase_archive_test.py`, `phone_test.py`, `plan_usage_test.py`, `remote_test.py`, `restart_test.py`, `review_sources_test.py`, `session_modes_test.py`, `session_survival_test.py`, `side_question_test.py`, `sonnet_test.py`, `steer_test.py`, `subagent_notes_test.py`, `subagents_scan_test.py`, `subagents_visible_test.py`, `subagents_workflow_test.py`, `terrain_test.py`, `test:agenttokens`, `test:contextmeter`, `test:diffnotes`, `test:engines`, `test:feeddetail`, `test:feedscroll`, `test:needsyou`, `test:pollshare`, `test:steer`, `turnbar_test.py`, `web_tools_test.py`, `window_respawn_test.py`
+**Test suites for this feature:** `adopt_sig_test.py`, `agent_profiles_test.py`, `agent_tokens_test.py`, `agent_tools_test.py`, `agents_parallel_test.py`, `attention_test.py`, `boost_test.py`, `cache_guard_test.py`, `cc_control_test.py`, `claude_accounts_test.py`, `claude_compact_test.py`, `claude_login_test.py`, `cmdline_fit_test.py`, `codex_account_test.py`, `codex_app_test.py`, `codex_panels_test.py`, `codex_rail_test.py`, `connector_switches_test.py`, `deepseek_test.py`, `delegates_test.py`, `delegation_test.py`, `engine_parity_test.py`, `engines_test.py`, `extra_mcp_test.py`, `graph_hook_test.py`, `hook_events_test.py`, `install_test.py`, `keeper_live_test.py`, `keeper_test.py`, `live_status_test.py`, `live_test.py`, `mcp_engine_test.py`, `model_access_test.py`, `model_cmd_test.py`, `models_test.py`, `navigate_test.py`, `perf_test.py`, `phase_archive_test.py`, `phone_test.py`, `picture_owner_test.py`, `plan_usage_test.py`, `remote_test.py`, `restart_test.py`, `review_sources_test.py`, `session_modes_test.py`, `session_survival_test.py`, `side_question_test.py`, `sonnet_test.py`, `steer_test.py`, `subagent_notes_test.py`, `subagents_scan_test.py`, `subagents_visible_test.py`, `subagents_workflow_test.py`, `terrain_test.py`, `test:agenttokens`, `test:contextmeter`, `test:diffnotes`, `test:engines`, `test:feeddetail`, `test:feedscroll`, `test:needsyou`, `test:pollshare`, `test:steer`, `turnbar_test.py`, `web_tools_test.py`, `window_respawn_test.py`
 
 #### API `mission` - `/api/mission`, 48 endpoints
 
@@ -322,9 +322,9 @@ Code: `backend/asset_studio/routers/mission.py`
 - Settings: `auto_compact_at`, `cc_1m`, `cc_phase_archive`, `claude_renews_on`, `compact_base_tokens`, `context_window`, `monthly_spend_cap_usd`, `needs_you`, `scheduled_paused`, `session_defaults`, `usage_budgets`, `workspace_roots`
 - Programs it calls: `code`, `code.cmd`
 - Pages that use it: `page:dashboard`, `page:mission`, `page:settings`, `page:shell`, `page:team`, `page:workspace`
-- Tests: `agent_profiles_test.py`, `agent_tokens_test.py`, `agents_parallel_test.py`, `attention_test.py`, `cache_guard_test.py`, `claude_accounts_test.py`, `claude_compact_test.py`, `codex_account_test.py`, `codex_app_test.py`, `codex_panels_test.py`, `codex_rail_test.py`, `connector_switches_test.py`, `deepseek_test.py`, `delegates_test.py`, `delegation_test.py`, `engine_parity_test.py`, `engines_test.py`, `graph_hook_test.py`, `hook_events_test.py`, `install_test.py`, `live_status_test.py`, `models_test.py`, `perf_test.py`, `phase_archive_test.py`, `phone_test.py`, `plan_usage_test.py`, `remote_test.py`, `restart_test.py`, `session_modes_test.py`, `session_survival_test.py`, `side_question_test.py`, `sonnet_test.py`, `steer_test.py`, `subagents_scan_test.py`, `subagents_visible_test.py`, `subagents_workflow_test.py`, `test:contextmeter`, `test:feedscroll`, `test:pollshare`, `turnbar_test.py`, `window_respawn_test.py`
+- Tests: `agent_profiles_test.py`, `agent_tokens_test.py`, `agents_parallel_test.py`, `attention_test.py`, `cache_guard_test.py`, `claude_accounts_test.py`, `claude_compact_test.py`, `codex_account_test.py`, `codex_app_test.py`, `codex_panels_test.py`, `codex_rail_test.py`, `connector_switches_test.py`, `deepseek_test.py`, `delegates_test.py`, `delegation_test.py`, `engine_parity_test.py`, `engines_test.py`, `graph_hook_test.py`, `hook_events_test.py`, `install_test.py`, `live_status_test.py`, `models_test.py`, `perf_test.py`, `phase_archive_test.py`, `phone_test.py`, `picture_owner_test.py`, `plan_usage_test.py`, `remote_test.py`, `restart_test.py`, `session_modes_test.py`, `session_survival_test.py`, `side_question_test.py`, `sonnet_test.py`, `steer_test.py`, `subagents_scan_test.py`, `subagents_visible_test.py`, `subagents_workflow_test.py`, `test:contextmeter`, `test:feedscroll`, `test:pollshare`, `turnbar_test.py`, `window_respawn_test.py`
 
-#### API `auth` - `/api/auth`, 9 endpoints
+#### API `auth` - `/api/auth`, 10 endpoints
 
 Code: `backend/asset_studio/routers/auth.py`
 
@@ -339,11 +339,12 @@ Code: `backend/asset_studio/routers/auth.py`
 | GET | `/api/auth/claude/accounts` | Every account saved on this PC, which one is in use, and the sign-in in progress if any. |
 | POST | `/api/auth/claude/accounts/switch` | Use another saved account, in every workspace. |
 | POST | `/api/auth/claude/accounts/add` | Sign in to one more account in the browser. |
+| POST | `/api/auth/claude/accounts/agent` | Sign in to a saved account once more, for tasks that a chat sends to it by number. |
 | POST | `/api/auth/claude/accounts/add/cancel` |  |
 | POST | `/api/auth/claude/accounts/forget` | Remove a saved login from this PC. |
 
 - Pages that use it: `page:mission`, `page:settings`, `page:shell`, `page:workspace`
-- Tests: `claude_accounts_test.py`, `claude_login_test.py`, `install_test.py`
+- Tests: `claude_accounts_test.py`, `claude_login_test.py`, `delegation_test.py`, `install_test.py`
 
 #### API `autolearn` - `/api/autolearn`, 2 endpoints
 
@@ -398,7 +399,7 @@ Code: `backend/asset_studio/routers/plans.py`
 
 Code: `frontend/src/pages/MissionControl.tsx` and 57 files it loads
 
-- API groups it calls: `auth`, `autolearn`, `chat_models`, `codex`, `deepseek_creator`, `mcp`, `mission`, `settings`, `terminal`, `voice`, `web`, `workspace`
+- API groups it calls: `auth`, `autolearn`, `chat_models`, `codex`, `deepseek_creator`, `delegate`, `mcp`, `mission`, `settings`, `terminal`, `voice`, `web`, `workspace`
 - Tests: `test:agenttokens`, `test:contextmeter`, `test:diffnotes`, `test:engines`, `test:feeddetail`, `test:feedscroll`, `test:needsyou`, `test:steer`
 
 #### UI `page:plans` - Plans (tab)
@@ -604,7 +605,7 @@ editor.
 
 **Backend modules:** `fswatch`
 
-**Test suites for this feature:** `codex_panels_test.py`, `delegates_test.py`, `engine_parity_test.py`, `glb_test.py`, `install_test.py`, `live_test.py`, `new_game_test.py`, `phone_test.py`, `polyhaven_test.py`, `remote_test.py`, `review_sources_test.py`, `session_survival_test.py`, `test:agentpanes`, `test:agenttokens`, `test:codexconversations`, `test:contextmeter`, `test:diffnotes`, `test:dropfolder`, `test:engines`, `test:feeddetail`, `test:feedscroll`, `test:gitmarks`, `test:needsyou`, `test:openmodel`, `test:settingsswitches`, `test:skillgroups`, `test:steer`, `together_test.py`, `workspace_access_test.py`
+**Test suites for this feature:** `codex_panels_test.py`, `delegates_test.py`, `engine_parity_test.py`, `glb_test.py`, `install_test.py`, `live_test.py`, `new_game_test.py`, `phone_test.py`, `picture_owner_test.py`, `polyhaven_test.py`, `remote_test.py`, `review_sources_test.py`, `session_survival_test.py`, `test:agentpanes`, `test:agenttokens`, `test:codexconversations`, `test:contextmeter`, `test:diffnotes`, `test:dropfolder`, `test:engines`, `test:feeddetail`, `test:feedscroll`, `test:gitmarks`, `test:needsyou`, `test:openmodel`, `test:settingsswitches`, `test:skillgroups`, `test:steer`, `together_test.py`, `workspace_access_test.py`
 
 #### API `workspace` - `/api/workspace`, 41 endpoints
 
@@ -659,13 +660,13 @@ Code: `backend/asset_studio/routers/workspace.py`
 - Settings: `cc_graphify`, `chrome_path`, `game_dashboard`, `host`, `new_game_engine`, `new_game_install`, `new_game_parent`, `port`, `workspace_autodiscover`, `workspace_roots`
 - Programs it calls: `chromium`, `google-chrome`, `node`, `npm`, `npm.cmd`, `py`, `python`
 - Pages that use it: `page:engine`, `page:mission`, `page:settings`, `page:shell`, `page:team`, `page:workspace`
-- Tests: `codex_panels_test.py`, `delegates_test.py`, `engine_parity_test.py`, `glb_test.py`, `install_test.py`, `live_test.py`, `new_game_test.py`, `phone_test.py`, `polyhaven_test.py`, `remote_test.py`, `review_sources_test.py`, `session_survival_test.py`, `test:openmodel`, `together_test.py`, `workspace_access_test.py`
+- Tests: `codex_panels_test.py`, `delegates_test.py`, `engine_parity_test.py`, `glb_test.py`, `install_test.py`, `live_test.py`, `new_game_test.py`, `phone_test.py`, `picture_owner_test.py`, `polyhaven_test.py`, `remote_test.py`, `review_sources_test.py`, `session_survival_test.py`, `test:openmodel`, `together_test.py`, `workspace_access_test.py`
 
 #### UI `page:workspace` - Workspace (tab)
 
 Code: `frontend/src/pages/Workspace.tsx` and 83 files it loads
 
-- API groups it calls: `auth`, `autolearn`, `chat_models`, `codex`, `deepseek_creator`, `engine`, `git`, `live`, `mcp`, `mission`, `settings`, `skills`, `terminal`, `voice`, `web`, `workflows`, `workspace`, `worktrees`
+- API groups it calls: `auth`, `autolearn`, `chat_models`, `codex`, `deepseek_creator`, `delegate`, `engine`, `git`, `live`, `mcp`, `mission`, `settings`, `skills`, `terminal`, `voice`, `web`, `workflows`, `workspace`, `worktrees`
 - Tests: `test:agentpanes`, `test:agenttokens`, `test:codexconversations`, `test:contextmeter`, `test:diffnotes`, `test:dropfolder`, `test:engines`, `test:feeddetail`, `test:feedscroll`, `test:gitmarks`, `test:needsyou`, `test:settingsswitches`, `test:skillgroups`, `test:steer`
 
 ### 6. Worktrees and git
@@ -1126,7 +1127,7 @@ rigging, optimisation and QA. Each stage uses a free local model or a paid API.
 
 **Parts:** `jobs`, `providers`, `services`, `uploads`, `page:image`, `page:video`, `page:studio2d`, `page:studio3d`, `page:texture`, `page:rig`, `page:pipeline`, `page:jobs`, `page:servers`
 
-**Test suites for this feature:** `delegates_test.py`, `lato2_test.py`, `library_test.py`, `minimax_h3_image_test.py`, `queue_guard_test.py`, `remote_test.py`, `skintokens_test.py`, `test:pollshare`, `video_test.py`
+**Test suites for this feature:** `delegates_test.py`, `lato2_test.py`, `library_test.py`, `minimax_h3_image_test.py`, `picture_owner_test.py`, `queue_guard_test.py`, `remote_test.py`, `skintokens_test.py`, `test:pollshare`, `video_test.py`
 
 #### API `jobs` - `/api`, 6 endpoints
 
@@ -1145,7 +1146,7 @@ Code: `backend/asset_studio/routers/jobs.py`
 
 - Settings: `auto_start_services`, `min_free_gb`, `min_free_ram_gb`, `monthly_spend_cap_usd`, `serialize_local_jobs`
 - Pages that use it: `page:catalog`, `page:image`, `page:jobs`, `page:pipeline`, `page:rig`, `page:shell`, `page:studio2d`, `page:studio3d`, `page:texture`
-- Tests: `delegates_test.py`, `library_test.py`, `remote_test.py`
+- Tests: `delegates_test.py`, `library_test.py`, `picture_owner_test.py`, `remote_test.py`
 
 #### API `providers` - `/api/providers`, 8 endpoints
 
@@ -1165,6 +1166,7 @@ Code: `backend/asset_studio/routers/providers.py`
 | DELETE | `/api/providers/custom/{provider_id}` |  |
 
 - Settings: `custom_providers`, `tools`
+- Programs it calls: `nvidia-smi`
 - Pages that use it: `page:settings`
 - Tests: `lato2_test.py`, `minimax_h3_image_test.py`, `queue_guard_test.py`, `skintokens_test.py`, `test:pollshare`, `video_test.py`
 
@@ -1476,14 +1478,22 @@ folder. The answer goes back to the chat and shows as a card.
 
 **Must work:**
 - The delegate can edit files only when the chat runs in a mode that edits without a question.
-- A Claude or DeepSeek delegate has no shell. A GPT delegate writes only in the folder of the chat.
+- A Claude or DeepSeek delegate has no shell. Exception: a Claude task with `shell`, from a chat that
+  runs commands without a question. Stop ends its commands too. A GPT delegate writes only in the folder of the chat.
 - A task belongs to one chat: another chat's token cannot read it.
 - The card, the Subagents panel, the pane and the count on the rail show the same task.
 - `cc_delegate` off: the agent is not told about it, and the endpoint refuses.
+- "account2" runs the task on that saved Claude account, by its own sign-in for agents. The account in
+  use does not change, and the number of an account is the same after a switch.
+- A task has 15 minutes. With `nolimit` it has no limit. Stop on the card, or `/api/delegate/stop`,
+  ends a running task, also one that still waits for its place.
+- An account without a valid sign-in for agents refuses the task. It never runs on another account.
 
 **How to check:**
-1. `python backend/delegation_test.py` passes.
+1. `python backend/delegation_test.py` and `python backend/claude_accounts_test.py` pass.
 2. Ask a Claude chat: "give this to GPT". A card "OpenAI Codex" comes, then the answer.
+3. Settings -> Coding agents: "Sign in for agents" beside account 2. Then ask a chat: "send this to
+   account 2". A card "Claude Code · account 2" comes, and the plan bar still shows the same account.
 
 **Parts:** `delegate`
 
@@ -1491,7 +1501,7 @@ folder. The answer goes back to the chat and shows as a card.
 
 **Test suites for this feature:** `delegation_test.py`
 
-#### API `delegate` - `/api/delegate`, 2 endpoints
+#### API `delegate` - `/api/delegate`, 3 endpoints
 
 Code: `backend/asset_studio/routers/delegate.py`
 
@@ -1500,9 +1510,11 @@ Code: `backend/asset_studio/routers/delegate.py`
 | Method | Path | What it does |
 | --- | --- | --- |
 | POST | `/api/delegate` | Start a task, or read one when `job_id` is there. |
+| POST | `/api/delegate/stop` | End a running task. |
 | GET | `/api/delegate` | Wait up to 50 s for a task. |
 
 - Settings: `cc_delegate`
+- Pages that use it: `page:mission`, `page:shell`, `page:workspace`
 - Tests: `delegation_test.py`
 
 ### 17. Only this PC may call the main port
@@ -1682,7 +1694,7 @@ None. Each part of the code belongs to a feature above.
 
 They run with `--tests all` like the others. Name their part or module in a feature of `docs/features/checks.md` so a failure points at a feature.
 
-`heredoc_fix_test.py`, `test:connectors`, `test:models`, `test:sendprefs`, `test:sideask`
+`h3_reference_test.py`, `heredoc_fix_test.py`, `test:connectors`, `test:models`, `test:sendprefs`, `test:sideask`
 
 ## All test suites
 
@@ -1718,7 +1730,7 @@ Slow, and left out of "all": `keeper_live_test.py`. Run it by name.
 | `deepseek_creator_test.py` | backend | `deepseek_creator` | DeepSeek Creator mode: does the Studio start the official app the right way, and refuse cleanly? |
 | `deepseek_test.py` | backend | `mission`, `plans`, `settings` | Offline integration test using the installed official DSH runtime and a local API fixture. |
 | `delegates_test.py` | backend | `jobs`, `mission`, `plans`, `workspace` | Work handed to ANOTHER engine, shown as the subagent it is. |
-| `delegation_test.py` | backend | `chat_models`, `codex`, `delegate`, `mission`, `plans`, `settings` | Tasks for another provider's agent, with local stand-ins for every provider. |
+| `delegation_test.py` | backend | `auth`, `chat_models`, `codex`, `delegate`, `mission`, `plans`, `settings` | Tasks for another provider's agent, with local stand-ins for every provider. |
 | `detail_test.py` | backend | `engine`, `live` | The detail review, and the three faults found on the same day beside it. |
 | `editor_place_test.py` | backend | `page:engine` | PLACING, DUPLICATING AND REMOVING — proved against real three.js, with no browser. |
 | `engine_fixes_test.py` | backend | `settings` | Four fixes that each had a real failure behind them, checked without a vendor call. |
@@ -1734,6 +1746,7 @@ Slow, and left out of "all": `keeper_live_test.py`. Run it by name.
 | `graph_hook_test.py` | backend | `mission`, `plans` | Which shell commands are code searches, and the note the code graph adds to one. |
 | `graph_scope_test.py` | backend | `settings` | What the code graph is allowed to be ABOUT. |
 | `guard_test.py` | backend | `review` | Does the browser-massacre guard block the right things and nothing else? |
+| `h3_reference_test.py` | backend | - | The H3 helper nodes: any frame rate must land on the 24 fps grid that MiniMax H3 assumes. |
 | `heredoc_fix_test.py` | backend | - | heredoc_fix: a long quoted heredoc moved to a file gives bash the SAME input. |
 | `hook_events_test.py` | backend | `mission`, `plans` | Do the compaction and phase hooks record the right thing, and change the right reading? |
 | `install_test.py` | backend | `auth`, `autolearn`, `mission`, `settings`, `web`, `workspace` | A new PC, held to what it needs: every fault here was found by installing on an empty profile. |
@@ -1761,6 +1774,7 @@ Slow, and left out of "all": `keeper_live_test.py`. Run it by name.
 | `perf_test.py` | backend | `engine`, `mission`, `plans` | The instant-window caches: each one is exact, and each one can be switched off. |
 | `phase_archive_test.py` | backend | `mission`, `plans` | Finished phase lists leave the CLI's task folder by themselves, and the Phases panel keeps them. |
 | `phone_test.py` | backend | `codex`, `mission`, `phone`, `plans`, `settings`, `together`, `voice`, `workspace` | The phone door: who gets in, what they reach, and which settings a message from the phone uses. |
+| `picture_owner_test.py` | backend | `jobs`, `mission`, `workspace` | Pictures stay in the chat they belong to, and a chat does not fill up with them. |
 | `plan_usage_test.py` | backend | `codex`, `mission`, `plans` | Plan/context and spend regression tests. |
 | `polyhaven_test.py` | backend | `polyhaven`, `workspace` | Poly Haven downloads, with the network replaced by a fake: what is fetched, where it lands, what is refused, and the license kept beside it. |
 | `polypizza_test.py` | backend | `polypizza` | Poly Pizza, offline: rows, hosts, ids and the missing-key answer. |

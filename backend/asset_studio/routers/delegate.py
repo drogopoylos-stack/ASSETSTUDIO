@@ -16,12 +16,24 @@ class Task(BaseModel):
     model: str = Field("", max_length=200)
     effort: str = Field("", max_length=20)
     job_id: str = Field("", max_length=40)
+    nolimit: bool = False
+    shell: bool = False
+
+
+class Job(BaseModel):
+    job_id: str = Field(max_length=40)
 
 
 @router.post("")
 def start(body: Task) -> dict:
     """Start a task, or read one when `job_id` is there."""
     return delegation.request(**body.model_dump())
+
+
+@router.post("/stop")
+def stop(body: Job) -> dict:
+    """End a running task. What the agent already wrote in files stays."""
+    return delegation.stop(body.job_id)
 
 
 @router.get("")

@@ -459,14 +459,22 @@ folder. The answer goes back to the chat and shows as a card.
 
 **Must work:**
 - The delegate can edit files only when the chat runs in a mode that edits without a question.
-- A Claude or DeepSeek delegate has no shell. A GPT delegate writes only in the folder of the chat.
+- A Claude or DeepSeek delegate has no shell. Exception: a Claude task with `shell`, from a chat that
+  runs commands without a question. Stop ends its commands too. A GPT delegate writes only in the folder of the chat.
 - A task belongs to one chat: another chat's token cannot read it.
 - The card, the Subagents panel, the pane and the count on the rail show the same task.
 - `cc_delegate` off: the agent is not told about it, and the endpoint refuses.
+- "account2" runs the task on that saved Claude account, by its own sign-in for agents. The account in
+  use does not change, and the number of an account is the same after a switch.
+- A task has 15 minutes. With `nolimit` it has no limit. Stop on the card, or `/api/delegate/stop`,
+  ends a running task, also one that still waits for its place.
+- An account without a valid sign-in for agents refuses the task. It never runs on another account.
 
 **How to check:**
-1. `python backend/delegation_test.py` passes.
+1. `python backend/delegation_test.py` and `python backend/claude_accounts_test.py` pass.
 2. Ask a Claude chat: "give this to GPT". A card "OpenAI Codex" comes, then the answer.
+3. Settings -> Coding agents: "Sign in for agents" beside account 2. Then ask a chat: "send this to
+   account 2". A card "Claude Code · account 2" comes, and the plan bar still shows the same account.
 
 ## Only this PC may call the main port
 modules: origin_guard

@@ -18,7 +18,13 @@ Four rules, each one there because breaking it loses a login:
   old login could otherwise refresh it and write it back over the new one.
 * A SWITCH THAT THE CLI DOES NOT CONFIRM IS UNDONE.
 
-Tokens are stored in the OS keychain (Windows Credential Manager). ``data/claude_accounts.json``
+ONE TASK ON ANOTHER ACCOUNT needs no switch. Each account can have a SECOND sign-in, for agents only,
+in a Claude home of its own (``data/claude_agents/<id>``). The CLI refreshes that login by itself, so
+it never competes with the login that a switch moves around. Every account has a fixed number, so
+"account 2" is the same one before and after a switch.
+
+Tokens are stored in the OS keychain (Windows Credential Manager); an agent sign-in is where the CLI
+itself keeps it, in its own home. ``data/claude_accounts.json``
 holds only what the list shows: email, organisation, plan. No token is ever returned by the API.
 """
 from __future__ import annotations
@@ -39,6 +45,7 @@ from .config import DATA_DIR, claude_home, claude_json
 
 _META = DATA_DIR / "claude_accounts.json"
 _LOGIN_ROOT = DATA_DIR / "claude_login"
+_AGENT_ROOT = DATA_DIR / "claude_agents"
 _LOCK = threading.RLock()
 _CREDS_NAME = ".credentials.json"
 _login: dict = {}                       # the sign-in in progress: {"dir", "proc", "at"}
@@ -142,7 +149,8 @@ def _save(aid: str, oauth: dict, profile: dict) -> None:
     if _saved(aid) != oauth:
         raise RuntimeError("the system keychain did not keep the login")
     meta = _meta()
-    meta[aid] = {"email": profile.get("emailAddress") or "", "org": profile.get("organizationName") or "",
+    number = (meta.get(aid) or {}).get("n")
+    meta[aid] = {**({"n": number} if number else {}), "email": profile.get("emailAddress") or "", "org": profile.get("organizationName") or "",
                  "plan": oauth.get("subscriptionType") or "", "profile": profile,
                  "expires": oauth.get("refreshTokenExpiresAt") or 0,
                  "added": (meta.get(aid) or {}).get("added") or time.time()}
@@ -339,6 +347,8 @@ def forget(target: str) -> dict:
         if meta.pop(target, None) is not None:
             _write_atomic(_META, json.dumps(meta, indent=1))
         keychain.delete_key(_slot(target))
+        if target and (_AGENT_ROOT / target).parent == _AGENT_ROOT:
+            shutil.rmtree(_AGENT_ROOT / target, ignore_errors=True)
         return listing()
 
 
@@ -376,8 +386,8 @@ def listing() -> dict:
     login = login_status()              # first: it may be the moment a new account arrives
     active = sync()
     rows = []
-    for aid, m in _meta().items():
-        rows.append({"id": aid, "name": m.get("email") or "Claude account", "workspace": m.get("org") or "",
+    for aid, m in _numbered().items():
+        rows.append({"id": aid, "number": m["n"], "agent": _agent_ready(aid), "name": m.get("email") or "Claude account", "workspace": m.get("org") or "",
                      "plan": str(m.get("plan") or "").capitalize(), "active": aid == active,
                      "expired": aid != active and _expired(m), "usage": usage.last_known(aid)})
     rows.sort(key=lambda r: (not r["active"], r["name"].lower()))
@@ -394,11 +404,15 @@ def _drop(folder: Path) -> None:
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def add() -> dict:
-    """Open the browser sign-in for one more account, away from the login in use."""
+def add(agent_for: str = "") -> dict:
+    """Open the browser sign-in for one more account, away from the login in use.
+
+    `agent_for` is a saved account: the sign-in then becomes its login for agents, and nothing else."""
     from . import claude_auth
     with _LOCK:
         sync()                          # the one in use is kept before anything else happens
+        if agent_for and agent_for not in _meta():
+            return {"ok": False, "error": "This account is no longer saved. Add it again first."}
         cancel_add()
         _login_result.clear()
         for old in (_LOGIN_ROOT.iterdir() if _LOGIN_ROOT.is_dir() else []):
@@ -410,7 +424,7 @@ def add() -> dict:
         if not r.get("ok"):
             _drop(folder)
             return r
-        _login.update(dir=folder, proc=proc, at=time.time())
+        _login.update(dir=folder, proc=proc, at=time.time(), agent=agent_for)
         return {"ok": True, "login": {"pending": True}}
 
 
@@ -435,14 +449,15 @@ def login_status() -> dict:
         oauth = _oauth(_read_json(folder / _CREDS_NAME))
         profile = _read_json(folder / ".claude.json").get("oauthAccount") or {}
         aid = id_of(oauth, profile)
+        want = _login.get("agent")
         if aid and profile.get("emailAddress"):
-            return _finish_add(aid, oauth, profile)
+            return _finish_agent(want, aid, folder, profile) if want else _finish_add(aid, oauth, profile)
         proc = _login.get("proc")
         if (proc is not None and proc.poll() is not None) or time.time() - _login["at"] > 900:
             cancel_add()
             _login_result.update(success=False, error="The sign-in window closed before the sign-in was complete.")
             return {"pending": False, **_login_result}
-        return {"pending": True}
+        return {"pending": True, **({"agent": _numbered()[want]["n"]} if want in _meta() else {})}
 
 
 def _finish_add(aid: str, oauth: dict, profile: dict) -> dict:
@@ -464,6 +479,71 @@ def _finish_add(aid: str, oauth: dict, profile: dict) -> dict:
     if folder:
         _drop(folder)
     return {"pending": False, **_login_result}
+
+
+# ---------------------------------------------------------------------------- an account for one task
+# Any of these in the environment wins over the login of a Claude home, and the task would then run
+# on another account without a word.
+_AUTH_ENV = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+             "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
+
+
+def _numbered() -> dict:
+    """The saved accounts, each with its number: oldest first, and kept for as long as it is saved."""
+    with _LOCK:
+        meta = _meta()
+        new = sorted((a for a, m in meta.items() if not m.get("n")), key=lambda a: meta[a].get("added") or 0)
+        for aid in new:
+            used = {m.get("n") for m in meta.values()}
+            meta[aid]["n"] = next(i for i in range(1, len(meta) + 1) if i not in used)
+        if new:
+            _write_atomic(_META, json.dumps(meta, indent=1))
+        return meta
+
+
+def _agent_ready(aid: str) -> bool:
+    """Is there a sign-in for agents, and is it still THIS account's?"""
+    home = _AGENT_ROOT / aid
+    oauth = _oauth(_read_json(home / _CREDS_NAME))
+    profile = _read_json(home / ".claude.json").get("oauthAccount") or {}
+    return id_of(oauth, profile) == aid and not _expired({"expires": oauth.get("refreshTokenExpiresAt")})
+
+
+def _finish_agent(want: str, aid: str, folder: Path, profile: dict) -> dict:
+    email, info = profile["emailAddress"], _numbered().get(want) or {}
+    try:
+        if not info:
+            raise RuntimeError("the account was removed")
+        if aid != want:
+            raise RuntimeError(f"the browser signed in to {email}, and account {info['n']} is {info.get('email')}. "
+                               "Change the account on the browser page, then try again")
+        home = _AGENT_ROOT / want
+        state = {**_read_json(home / ".claude.json"), **_read_json(folder / ".claude.json")}
+        _write_atomic(home / ".claude.json", json.dumps(state, indent=2, ensure_ascii=False))
+        _write_atomic(home / _CREDS_NAME, (folder / _CREDS_NAME).read_text(encoding="utf-8"))
+        _login_result.update(success=True, error="", id=aid, email=email, agent=info["n"])
+    except Exception as e:
+        _login_result.update(success=False, error=f"The sign-in for agents was not saved: {e}.")
+    _login.clear()
+    _drop(folder)
+    return {"pending": False, **_login_result}
+
+
+def agent_env(number: int, env: dict) -> dict:
+    """`env` for one Claude run on account `number`. Raises with the reason when that account cannot be
+    used: a task never moves to another account by itself."""
+    aid, info = next(((a, m) for a, m in _numbered().items() if m["n"] == number), ("", {}))
+    if not aid:
+        raise ValueError(f"There is no Claude account {number}. The numbers are in Settings -> Coding agents.")
+    if not _agent_ready(aid):
+        raise ValueError(f"Claude account {number} ({info.get('email')}) has no valid sign-in for agents. "
+                         "Click \"Sign in for agents\" beside it in Settings -> Coding agents.")
+    home = _AGENT_ROOT / aid
+    try:                                # the user's own instructions, as every other Claude agent has them
+        shutil.copyfile(claude_home() / "CLAUDE.md", home / "CLAUDE.md")
+    except FileNotFoundError:
+        (home / "CLAUDE.md").unlink(missing_ok=True)
+    return {**{k: v for k, v in env.items() if k.upper() not in _AUTH_ENV}, "CLAUDE_CONFIG_DIR": str(home)}
 
 
 # ---------------------------------------------------------------------------- resuming across accounts

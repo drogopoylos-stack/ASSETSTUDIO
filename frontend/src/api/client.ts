@@ -1026,6 +1026,11 @@ export const api = {
       { method: "POST", body: JSON.stringify({ account }), timeoutMs: 30_000 }),
   claudeAccountAdd: () =>
     req<{ ok: boolean; error?: string }>("/api/auth/claude/accounts/add", { method: "POST", timeoutMs: 30_000 }),
+  delegateStop: (jobId: string) =>
+    req<{ ok: boolean; error?: string }>("/api/delegate/stop", { method: "POST", body: JSON.stringify({ job_id: jobId }) }),
+  claudeAccountAgent: (account: string) =>
+    req<{ ok: boolean; error?: string }>("/api/auth/claude/accounts/agent",
+      { method: "POST", body: JSON.stringify({ account }), timeoutMs: 30_000 }),
   claudeAccountAddCancel: () =>
     req<{ ok: boolean }>("/api/auth/claude/accounts/add/cancel", { method: "POST", timeoutMs: 30_000 }),
   compare: (body: any) =>

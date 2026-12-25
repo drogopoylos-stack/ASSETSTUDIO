@@ -2566,17 +2566,26 @@ function TodoView({ todos }: { todos: FeedTodo[] }) {
 
 function PeerReply({ peer, fallback, onOpen }: { peer: TeamReply; fallback: string; onOpen?:(id:string)=>void }) {
   const agent = peer.agent || fallback;
+  const toast = useStore((s) => s.toast);
+  const [stopping, setStopping] = useState(false);
+  const stop = async () => {
+    setStopping(true);
+    try { const r = await api.delegateStop(fallback); if (!r.ok) throw Error(r.error); }
+    catch (e) { setStopping(false); toast(e instanceof Error ? e.message : String(e), "danger"); }
+  };
   const name = ({ codex: "OpenAI Codex", claude: "Claude Code", deepseek: "DeepSeek" } as Record<string, string>)[agent] || agent;
   return (
     <section className="relative my-2 overflow-hidden rounded-xl border border-line bg-panel">
       <div className="flex items-center gap-2 px-3 py-2 text-xs border-b border-line bg-panel2/50">
         <Bot size={14} className="text-brand" />
-        <strong className="capitalize">{name}</strong>
+        <strong className="capitalize">{name}{peer.account ? ` · account ${peer.account}` : ""}</strong>
         {peer.model && peer.model !== "default" && <span className="truncate text-muted" title={peer.model}>{peer.model.split("/").pop()}</span>}
-        <span className="ml-auto shrink-0 text-muted">{peer.delegated ? "Subagent" : "Co-run"}</span>
+        <span className="ml-auto shrink-0 text-muted">{peer.delegated ? "Subagent" : "Co-run"}{peer.shell ? " · runs commands" : ""}{peer.nolimit ? " · no time limit" : ""}</span>
         {onOpen && peer.agent && <button className="text-brand shrink-0" onClick={()=>onOpen("team-"+fallback)}>Open pane</button>}
+        {peer.running && peer.delegated && <button className="text-danger shrink-0 disabled:opacity-50" disabled={stopping}
+          title="End this task. Changes that the agent already made in files stay." onClick={stop}>{stopping ? "Stopping…" : "Stop"}</button>}
         {peer.running ? <Loader2 size={13} className="animate-spin text-brand" /> :
-          <span className={peer.error ? "text-danger" : "text-ok"}>{peer.error ? "Failed" : "Done"}</span>}
+          <span className={peer.stopped ? "text-muted" : peer.error ? "text-danger" : "text-ok"}>{peer.stopped ? "Stopped" : peer.error ? "Failed" : "Done"}</span>}
       </div>
       {peer.task && <div className="px-3 pt-2 truncate text-xs text-muted" title={peer.task}>{peer.task}</div>}
       <div className="px-3 py-2 break-words"><Markdown text={peer.text} /></div>

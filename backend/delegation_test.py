@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from asset_studio import agents, cc_session as cc, codex_app, delegation as d, mission
+from asset_studio import agents, cc_session as cc, claude_accounts, codex_app, delegation as d, mission
 
 
 class DelegationTests(unittest.TestCase):
@@ -94,6 +94,114 @@ class DelegationTests(unittest.TestCase):
             self.assertIn("API key", self.ask(agent="deepseek")["error"])
         self.assertFalse(self.ask(agent="rm -rf")["ok"])
 
+    def test_a_named_claude_account(self):
+        for said, want in (("account2", (2, "claude")), ("Claude account 2", (2, "claude")), ("claude-account-1", (1, "claude")),
+                           ("Account 2 opus 5.6 high", (2, "opus 5.6 high")), ("claude", (0, "claude")), ("GPT", (0, "GPT"))):
+            self.assertEqual(d._account(said), want)
+        self.start(patch.object(agents, "detect", return_value="claude.exe"))
+        self.start(patch.object(cc, "_resolve_node_shim", return_value=None))
+        cli = self.start(patch.object(d, "_run_cli", return_value="ok"))
+        env = self.start(patch.object(claude_accounts, "agent_env", side_effect=lambda n, e: {**e, "CLAUDE_CONFIG_DIR": f"home-{n}"}))
+        job = self.ask(agent="account 2 opus 5.6 high")
+        out = self.done(job)
+        self.assertEqual((out["ok"], out["account"], out["model"]), (True, 2, "claude-opus-5-6"))
+        self.assertEqual(cli.call_args.args[2]["CLAUDE_CONFIG_DIR"], "home-2")
+        self.assertEqual(d.state("folder")[job["job_id"]]["account"], 2)
+        self.assertTrue(d._card("x", d.state("folder")[job["job_id"]])["description"].startswith("Claude account 2 "))
+        self.assertNotIn("account", self.done(self.ask(agent="claude")))
+        self.assertNotIn("home-", str(cli.call_args.args[2].get("CLAUDE_CONFIG_DIR")))
+        self.assertIn("Claude models only", self.ask(agent="account2 gpt")["error"])
+        cli.reset_mock()
+        env.side_effect = ValueError("no valid sign-in")   # refused at once, and nothing runs instead
+        self.assertEqual(self.ask(agent="account2")["error"], "no valid sign-in")
+        cli.assert_not_called()
+
+    def test_time_limit_and_stop(self):
+        import os
+        import sys
+        self.start(patch.object(d, "RUN_S", .5))
+        slow = [sys.executable, "-c", "import time,json; time.sleep(1.5); print(json.dumps({'type':'result','result':'done'}))"]
+        run = lambda limit: d._run_cli(slow, self.root, dict(os.environ), "", d._Report({}), {}, d._Control(limit))
+        with self.assertRaisesRegex(ValueError, "no time limit"):
+            run(d.RUN_S)
+        self.assertEqual(run(None), "done")
+
+        real = d._run_cli
+        hang = [sys.executable, "-c", "import time; time.sleep(60)"]
+        self.start(patch.object(agents, "detect", return_value="claude.exe"))
+        self.start(patch.object(cc, "_resolve_node_shim", return_value=None))
+        self.start(patch.object(d, "_run_cli", side_effect=lambda args, *a: real(hang, *a)))
+        job = self.ask(agent="claude", nolimit=True)
+        self.assertTrue(d.state("folder")[job["job_id"]]["nolimit"])
+        time.sleep(1)                                       # past the limit of a usual task
+        self.assertTrue(d.request(d.register("folder", self.root), job_id=job["job_id"], wait=0)["running"])
+        self.assertTrue(d.stop(job["job_id"])["ok"])
+        self.assertIn("Stopped", self.done(job)["error"])
+        self.assertEqual(d._card("x", d.state("folder")[job["job_id"]])["status"], "stopped")
+        self.assertFalse(d.stop(job["job_id"])["ok"])
+
+        with patch.object(d, "_slots", threading.BoundedSemaphore(1)) as places:
+            places.acquire()                                # every place is taken: Stop works all the same
+            job = self.ask(agent="claude")
+            d.stop(job["job_id"])
+            self.assertIn("Stopped", self.done(job)["error"])
+            places.release()
+
+    def test_shell_only_when_asked_and_only_from_a_chat_that_has_one(self):
+        self.start(patch.object(agents, "detect", return_value="claude.exe"))
+        self.start(patch.object(cc, "_resolve_node_shim", return_value=None))
+        cli = self.start(patch.object(d, "_run_cli", return_value="ok"))
+        job = self.ask(agent="claude", shell=True)
+        self.done(job)
+        args, prompt = cli.call_args.args[0], cli.call_args.args[3]
+        self.assertIn("Bash", args[args.index("--tools") + 1])
+        self.assertEqual(args[args.index("--permission-mode") + 1], "bypassPermissions")
+        self.assertIn("never by name", prompt)
+        self.assertTrue(d.state("folder")[job["job_id"]]["shell"])
+        self.done(self.ask(agent="claude"))
+        self.assertNotIn("Bash", str(cli.call_args.args[0]))
+        self.assertNotIn("bypassPermissions", cli.call_args.args[0])
+        self.assertIn("Only a Claude task", self.ask(agent="codex", shell=True)["error"])
+        for mode in ("plan", "default", "acceptEdits", "auto"):
+            self.live["folder"].sig = ("exe", self.root, "default", mode)
+            self.assertIn("no shell", self.ask(agent="claude", shell=True)["error"])
+        self.live.clear()
+        self.assertIn("no shell", self.ask(agent="claude", shell=True)["error"])
+
+    def test_stop_ends_the_commands_of_a_shell_task(self):
+        import os
+        import sys
+        import psutil
+        pids = Path(self.root) / "pid"
+        parent = ("import subprocess,sys,time;p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']);"
+                  f"open({str(pids)!r},'w').write(str(p.pid));time.sleep(60)")
+        ctl = d._Control(None)
+        t = threading.Thread(target=lambda: self.assertRaises(ValueError, d._run_cli, [sys.executable, "-c", parent], self.root,
+                                                              dict(os.environ), "", d._Report({}), {"shell": True}, ctl))
+        t.start()
+        end = time.time() + 15
+        while time.time() < end and not (pids.exists() and pids.read_text()):
+            time.sleep(.05)
+        child = psutil.Process(int(pids.read_text()))
+        ctl.stop()
+        t.join(15)
+        self.assertFalse(t.is_alive())
+        psutil.wait_procs([child], timeout=5)
+        self.assertFalse(child.is_running())
+
+    def test_codex_gets_the_limit_and_the_stop(self):
+        def once(*a, timeout, on_stop, **k):
+            self.seen, ev = timeout, threading.Event()
+            on_stop(ev.set)
+            return "[stopped]" if ev.wait(5) else "late"
+        self.start(patch.object(codex_app, "run_once", side_effect=once))
+        job = self.ask(nolimit=True)
+        d.stop(job["job_id"])
+        self.assertIn("Stopped", self.done(job)["error"])
+        self.assertIsNone(self.seen)
+        self.start(patch.object(codex_app, "run_once", return_value="[timed out]"))
+        self.assertIn("no time limit", self.done(self.ask())["error"])
+
     def test_tokens(self):
         self.start(patch.object(codex_app, "run_once", return_value="ok"))
         self.assertFalse(d.request("wrong", "codex", "x")["ok"])
@@ -140,7 +248,8 @@ class DelegationTests(unittest.TestCase):
 
     def test_hint_only_for_a_chat_without_the_note(self):
         for said, yes in (("βάλε το GPT να το ελέγξει", True), ("Ask DeepSeek to check this", True),
-                          ("ζήτα από τον codex μια γνώμη", True), ("fix the GPT page", False),
+                          ("ζήτα από τον codex μια γνώμη", True), ("send this to account 2", True),
+                          ("στείλε το στον λογαριασμό 2", True), ("fix the account page", False), ("fix the GPT page", False),
                           ("give this to an opus agent", False), ("/compact ask gpt", False)):
             d._hosts.clear()
             d._HOSTS_FILE.unlink(missing_ok=True)

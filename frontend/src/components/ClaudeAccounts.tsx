@@ -32,7 +32,9 @@ export function ClaudeAccountList({ compact = false, manage = false }: { compact
         else if (adding) {
           setAdding(false);
           if (r.login?.success) {
-            setNote({ bad: false, text: r.login.same
+            setNote({ bad: false, text: r.login.agent
+              ? `Account ${r.login.agent} is ready for agents. In a chat, say: send this to account ${r.login.agent}.`
+              : r.login.same
               ? `You signed in to ${r.login.email} again, the account in use. To add a different one, change the account on the browser page first.`
               : `${r.login.email} is added.` });
             window.dispatchEvent(new Event(ACCOUNT_EVENT));
@@ -67,6 +69,11 @@ export function ClaudeAccountList({ compact = false, manage = false }: { compact
     if (!r.ok) throw Error(r.error || "The sign-in did not start.");
     setAdding(true);
   });
+  const signAgent = (a: ClaudeAccount) => run("agent" + a.id, async () => {
+    const r = await api.claudeAccountAgent(a.id);
+    if (!r.ok) throw Error(r.error || "The sign-in did not start.");
+    setAdding(true);
+  });
   const cancel = () => run("add", async () => { await api.claudeAccountAddCancel(); setAdding(false); });
 
   const accounts = list?.accounts || [];
@@ -86,7 +93,7 @@ export function ClaudeAccountList({ compact = false, manage = false }: { compact
                 {busy === a.id ? <Loader2 size={12} className="animate-spin" /> : a.active && <Check size={13} className="text-ok" />}
               </span>
               <span className="flex-1 min-w-0">
-                <span className={cls("block truncate", a.active ? "font-medium text-text" : "text-text/85")}>{a.name}</span>
+                <span className={cls("block truncate", a.active ? "font-medium text-text" : "text-text/85")}>{accounts.length > 1 && <span className="text-muted">{a.number} · </span>}{a.name}</span>
                 {!compact && <span className="block text-muted truncate">{[a.plan, a.workspace].filter(Boolean).join(" · ")}</span>}
               </span>
               <span className="shrink-0 text-[10px] text-muted text-right tabular-nums">
@@ -103,6 +110,13 @@ export function ClaudeAccountList({ compact = false, manage = false }: { compact
                   <span className="block opacity-70">read {new Date(a.usage.at * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span>}
               </span>
             </button>
+            {manage && (
+              <button type="button" disabled={!!busy || adding} onClick={() => signAgent(a)}
+                title={a.agent ? `A chat can send a task to account ${a.number}. Click to sign in again.`
+                  : `Sign in once more, so that a chat can send a task to account ${a.number}`}
+                className={cls("px-2 py-1 shrink-0 text-[11px] hover:underline disabled:opacity-50", a.agent ? "text-ok" : "text-brand")}>
+                {a.agent ? "Agents ready" : "Sign in for agents"}</button>
+            )}
             {manage && !a.active && (
               <button type="button" className="p-2 text-muted hover:text-danger disabled:opacity-50" disabled={!!busy}
                 title={`Remove ${a.name} from this PC`} aria-label={`Remove ${a.name} from this PC`}
@@ -116,7 +130,9 @@ export function ClaudeAccountList({ compact = false, manage = false }: { compact
         <div className="px-1 py-1 text-muted leading-snug">
           <span className="inline-flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> Complete the sign-in in your browser.</span>
           <button type="button" className="ml-2 text-brand hover:underline disabled:opacity-50" disabled={!!busy} onClick={cancel}>Cancel</button>
-          <div className="text-[11px]">The page uses the account that is signed in there. Change it on that page to add a different one.</div>
+          <div className="text-[11px]">The page uses the account that is signed in there. {list?.login?.agent
+            ? `It must be ${accounts.find((a) => a.number === list.login?.agent)?.name || `account ${list.login.agent}`}.`
+            : "Change it on that page to add a different one."}</div>
         </div>
       ) : list?.accounts && (
         <button type="button" disabled={!!busy} onClick={add}
@@ -143,6 +159,9 @@ export function ClaudeAccountsCard() {
       <p className="text-[11px] text-muted leading-snug">
         Add each account one time, then click the one to use. The logins are kept in this PC's credential store. Close
         Claude in other terminals before you switch, because an open one can put its old login back.
+      </p>
+      <p className="text-[11px] text-muted leading-snug">
+        Sign in for agents: a chat can then send one task to that account, and stay on its own. Say, for example: send this to account 2.
       </p>
     </div>
   );

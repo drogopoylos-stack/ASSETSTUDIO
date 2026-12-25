@@ -2294,9 +2294,11 @@ def _on_waiter_note(w: dict, method: str, p: dict) -> None:
 
 
 def run_once(cwd: str, prompt: str, model: str = "default", effort: str = "default",
-             timeout: float = 900.0, *, report=None, work: bool = False, strict: bool = False) -> str:
+             timeout: Optional[float] = 900.0, *, report=None, work: bool = False, strict: bool = False,
+             on_stop=None) -> str:
     """Ask Codex one question in a throwaway conversation and return its answer.
 
+    `timeout` None: it works until it is done. `on_stop` receives the function that ends it early.
     `work`: it may change files in `cwd` (never outside it). `report` gets each step as it happens.
     `strict`: refuse a model or an effort that this Codex does not have, instead of its default."""
     if not find_codex():
@@ -2326,6 +2328,8 @@ def run_once(cwd: str, prompt: str, model: str = "default", effort: str = "defau
     w = {"ev": threading.Event(), "texts": [], "error": "", "root": cwd, "report": report}
     _WAITERS[tid] = w
     try:
+        if on_stop:
+            on_stop(lambda: (w.update(cancelled=True), w["ev"].set()))
         approval, pol = _policy(mode)
         params = {"threadId": tid, "input": _inputs(prompt, None), "approvalPolicy": "never", "sandboxPolicy": pol}
         if model and model != "default":
@@ -2333,13 +2337,14 @@ def run_once(cwd: str, prompt: str, model: str = "default", effort: str = "defau
         fx = fit_effort(model, effort)
         if fx:
             params["effort"] = fx
-        srv.request("turn/start", params, timeout=60)
-        if not w["ev"].wait(timeout):
+        started = srv.request("turn/start", params, timeout=60) or {}
+        turn = str((started.get("turn") or {}).get("id") or "")
+        if not w["ev"].wait(timeout) or w.get("cancelled"):
             try:
-                srv.request("turn/interrupt", {"threadId": tid, "turnId": ""}, timeout=10)
+                srv.request("turn/interrupt", {"threadId": tid, "turnId": turn}, timeout=10)
             except Exception:
                 pass
-            return "[timed out]"
+            return "[stopped]" if w.get("cancelled") else "[timed out]"
         text = "\n\n".join(w["texts"]).strip()
         if w["error"] and not text:
             return f"[Codex: {w['error']}]"

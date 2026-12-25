@@ -697,6 +697,8 @@ export interface UsageLimit {
 
 export interface ClaudeAccount {
   id: string;
+  number: number;        // fixed: "account 2" in a chat is this one, also after a switch
+  agent: boolean;        // it has its own sign-in for agents, so a chat can send it a task
   name: string;          // the email
   workspace: string;     // the organisation
   plan: string;
@@ -713,7 +715,9 @@ export interface ClaudeAccounts {
   warm?: { chats: number; tokens: number };
   /** folders where Claude works now; a switch waits for them */
   busy?: string[] | boolean;
-  login?: { pending: boolean; success?: boolean; error?: string; email?: string; same?: boolean };
+  login?: { pending: boolean; success?: boolean; error?: string; email?: string; same?: boolean;
+    /** the number of the account that this sign-in is for, when it is a sign-in for agents */
+    agent?: number };
 }
 
 export interface McpServerRow {
@@ -1323,5 +1327,9 @@ export interface BoostStatus {
 
 export interface TeamReply {
   agent?: string; model?: string; task?: string; text: string; ts: number;
+  account?: number;      // the Claude account that did it, when the user named one
+  nolimit?: boolean;     // sent without the 15 minute limit
+  shell?: boolean;       // it may run commands
+  stopped?: boolean;     // the user or the chat ended it
   running: boolean; delegated?: boolean; error?: boolean; ended?: number;
 }

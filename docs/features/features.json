@@ -151,6 +151,12 @@
      "summary": "Sign in to one more account in the browser."
     },
     {
+     "function": "claude_account_agent",
+     "method": "POST",
+     "path": "/api/auth/claude/accounts/agent",
+     "summary": "Sign in to a saved account once more, for tasks that a chat sends to it by number."
+    },
+    {
      "function": "claude_account_add_cancel",
      "method": "POST",
      "path": "/api/auth/claude/accounts/add/cancel",
@@ -179,6 +185,7 @@
    "tests": [
     "claude_accounts_test.py",
     "claude_login_test.py",
+    "delegation_test.py",
     "install_test.py"
    ]
   },
@@ -618,6 +625,12 @@
      "summary": "Start a task, or read one when `job_id` is there."
     },
     {
+     "function": "stop",
+     "method": "POST",
+     "path": "/api/delegate/stop",
+     "summary": "End a running task."
+    },
+    {
      "function": "result",
      "method": "GET",
      "path": "/api/delegate",
@@ -625,7 +638,11 @@
     }
    ],
    "file": "backend/asset_studio/routers/delegate.py",
-   "pages": [],
+   "pages": [
+    "mission",
+    "shell",
+    "workspace"
+   ],
    "prefixes": [
     "/api/delegate"
    ],
@@ -962,6 +979,7 @@
    "tests": [
     "delegates_test.py",
     "library_test.py",
+    "picture_owner_test.py",
     "remote_test.py"
    ]
   },
@@ -1707,6 +1725,7 @@
     "perf_test.py",
     "phase_archive_test.py",
     "phone_test.py",
+    "picture_owner_test.py",
     "plan_usage_test.py",
     "remote_test.py",
     "restart_test.py",
@@ -1989,7 +2008,9 @@
    "prefixes": [
     "/api/providers"
    ],
-   "programs": [],
+   "programs": [
+    "nvidia-smi"
+   ],
    "purpose": "Provider discovery + runtime custom-provider management (\"add a new AI\").",
    "settings": [
     "custom_providers",
@@ -3253,6 +3274,7 @@
     "live_test.py",
     "new_game_test.py",
     "phone_test.py",
+    "picture_owner_test.py",
     "polyhaven_test.py",
     "remote_test.py",
     "review_sources_test.py",
@@ -3465,6 +3487,7 @@
     "perf_test.py",
     "phase_archive_test.py",
     "phone_test.py",
+    "picture_owner_test.py",
     "plan_usage_test.py",
     "remote_test.py",
     "restart_test.py",
@@ -3579,6 +3602,7 @@
     "live_test.py",
     "new_game_test.py",
     "phone_test.py",
+    "picture_owner_test.py",
     "polyhaven_test.py",
     "remote_test.py",
     "review_sources_test.py",
@@ -3856,6 +3880,7 @@
     "lato2_test.py",
     "library_test.py",
     "minimax_h3_image_test.py",
+    "picture_owner_test.py",
     "queue_guard_test.py",
     "remote_test.py",
     "skintokens_test.py",
@@ -4145,6 +4170,7 @@
     "chat_models",
     "codex",
     "deepseek_creator",
+    "delegate",
     "mcp",
     "mission",
     "settings",
@@ -4251,6 +4277,7 @@
   "shell": {
    "areas": [
     "auth",
+    "delegate",
     "engine",
     "jobs",
     "local_servers",
@@ -4350,6 +4377,7 @@
     "chat_models",
     "codex",
     "deepseek_creator",
+    "delegate",
     "engine",
     "git",
     "live",
@@ -5610,6 +5638,7 @@
    },
    "delegation_test.py": {
     "areas": [
+     "auth",
      "chat_models",
      "codex",
      "delegate",
@@ -5620,6 +5649,7 @@
     "modules": [
      "agents",
      "cc_session",
+     "claude_accounts",
      "codex_app",
      "deepseek_session",
      "delegation",
@@ -5822,6 +5852,12 @@
     ],
     "pages": [],
     "summary": "Does the browser-massacre guard block the right things and nothing else?"
+   },
+   "h3_reference_test.py": {
+    "areas": [],
+    "modules": [],
+    "pages": [],
+    "summary": "The H3 helper nodes: any frame rate must land on the 24 fps grid that MiniMax H3 assumes."
    },
    "heredoc_fix_test.py": {
     "areas": [],
@@ -6190,6 +6226,23 @@
     ],
     "pages": [],
     "summary": "The phone door: who gets in, what they reach, and which settings a message from the phone uses."
+   },
+   "picture_owner_test.py": {
+    "areas": [
+     "jobs",
+     "mission",
+     "workspace"
+    ],
+    "modules": [
+     "cc_session",
+     "delegates",
+     "engines",
+     "gpt_images",
+     "picture_gate",
+     "workspace"
+    ],
+    "pages": [],
+    "summary": "Pictures stay in the chat they belong to, and a chat does not fill up with them."
    },
    "plan_usage_test.py": {
     "areas": [
