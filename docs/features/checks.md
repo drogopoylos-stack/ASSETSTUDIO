@@ -395,22 +395,30 @@ rigging, optimisation and QA. Each stage uses a free local model or a paid API.
 3. In the 3D Studio tab, make a procedural mesh. The model shows in the viewer.
 
 ## Catalog and Compare
-parts: catalog, agent, page:catalog, page:compare
+parts: catalog, agent, page:catalog, page:media, page:compare
 
-**What it is.** The Catalog keeps every asset with its preview, tags, provider, prompt, cost
-and a commercial-use flag. Compare runs two providers on the same input.
+**What it is.** The Catalog keeps every 3D model, sorted by game: made by a Studio job, made in
+Blender, or found in the game's own folder. The Media tab keeps the pictures and videos the
+Studio made, sorted by project. Compare runs two providers on the same input.
 
 **Must work:**
-- The Catalog lists and filters assets, shows the shelves with their counts, and edits the
-  metadata (`GET /api/assets`, `GET /api/catalog/categories`).
+- The Catalog lists the games with their counts and the models of each, and filters them by
+  place, category and search (`GET /api/catalog/games`, `GET /api/assets`,
+  `GET /api/catalog/categories`).
+- A scan finds the models in the games' folders (`POST /api/catalog/scan`). It lists them where
+  they are: it never moves, renames or deletes a file in a game.
+- A model with no picture gets one the first time its card is on screen.
 - A 3D model made outside a job can be imported (`POST /api/library/import`).
+- Clean-up offers only what no project, note or job uses, and never a good or bad reference
+  (`GET /api/catalog/cleanup`). It moves files to `data/trash`, and Restore brings them back.
 - The Dashboard warns when there are assets that are not for commercial use.
 - Compare runs two providers side by side (`POST /api/agent/compare`).
 
 **How to check:**
-1. `GET /api/assets`, `GET /api/catalog/summary`, `GET /api/catalog/categories` and
-   `GET /api/agent/runs` answer.
-2. Open the Catalog tab. The asset made in the pipeline check is there, with its preview.
+1. `GET /api/assets`, `GET /api/catalog/summary`, `GET /api/catalog/categories`,
+   `GET /api/catalog/games`, `GET /api/catalog/cleanup` and `GET /api/agent/runs` answer.
+2. Open the Catalog tab. The model made in the pipeline check is there, under its game.
+3. Open the Media tab. The picture made in the image check is there, and no model is.
 
 ## Ask AI
 parts: chat, page:chat

@@ -18,8 +18,12 @@ Explorer be traced back to its catalog row.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 import shutil
+import subprocess
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -28,6 +32,7 @@ from .models import Asset, AssetType
 
 LIBRARY_DIR = DATA_DIR / "library"
 MODELS_DIR = LIBRARY_DIR / "models"
+PREVIEWS_DIR = LIBRARY_DIR / "previews"      # pictures of models that live in a game's own folder
 UNSORTED = "unsorted"
 
 # The shelves the Catalog offers. An agent may send any other slug too ("vegetation"), and it
@@ -140,7 +145,7 @@ def file_asset(asset: Asset) -> Asset:
     """Put a model asset on its library shelf and return it with the new paths. Not a model, a
     missing file, or already in place: returned unchanged. Never raises; a failed move leaves the
     asset where it was, which is still a working asset."""
-    if asset.type != AssetType.model or not asset.path:
+    if asset.type != AssetType.model or not asset.path or asset.place:
         return asset
     src = Path(asset.path)
     if not src.is_file():
@@ -239,6 +244,36 @@ def backfill() -> int:
             db.save_asset(filed)
             moved += 1
     return moved
+
+
+_blender_one = threading.Lock()
+
+
+def blend_preview(blend: Path, asset_id: str) -> Path:
+    """Draw a .blend with a headless Blender. One at a time, at low priority, and never while a
+    local job needs the memory. Raises RuntimeError with the reason when there is no picture."""
+    from .cc_session import _blender_exe
+    from .jobs.queue import JobQueue
+    exe = _blender_exe()
+    if not exe:
+        raise RuntimeError("Blender was not found")
+    script = Path(__file__).resolve().parent / "blender_scripts" / "blend_thumb.py"
+    out = PREVIEWS_DIR / f"{asset_id}.png"
+    PREVIEWS_DIR.mkdir(parents=True, exist_ok=True)
+    with _blender_one:
+        if JobQueue._short_of_ram():
+            raise RuntimeError("low memory: the picture will be drawn later")
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
+        try:
+            r = subprocess.run([exe, "--background", "--factory-startup", "--python", str(script), "--",
+                                json.dumps({"blend": str(blend), "out": str(out)})], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=180, creationflags=flags)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Blender took too long")
+    if "THUMB|ok" not in r.stdout or not out.is_file():
+        why = next((ln[10:] for ln in r.stdout.splitlines() if ln.startswith("THUMB_ERR|")), "Blender could not draw it")
+        raise RuntimeError(why)
+    return out
 
 
 def shelf_dir(category: str = "") -> Path:

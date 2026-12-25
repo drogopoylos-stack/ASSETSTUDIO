@@ -109,6 +109,10 @@ class Asset(BaseModel):
     created_at: float = Field(default_factory=time.time)
     # The library shelf: "weapon", "enemy", "main-character"... ("" = unsorted). See library.py.
     category: str = ""
+    # "" = the Studio holds the file. "game" / "work" = the row only points at a model inside a
+    # game's folder (in the game itself / a work file); "hidden" = such a row taken off the list.
+    # The Studio never moves or deletes a file it only points at. See catalog_scan.py.
+    place: str = ""
 
 
 # ---------------------------------------------------------------------------

@@ -233,7 +233,7 @@ export const api = {
 
   // catalog
   assets: (q: Partial<{ stage: string; target_game: string; tag: string; search: string; limit: number;
-    offset: number; category: string; type: string }> = {}) => {
+    offset: number; category: string; type: string; kind: string; place: string }> = {}) => {
     const p = new URLSearchParams();
     Object.entries(q).forEach(([k, v]) => v != null && v !== "" && p.set(k, String(v)));
     return req<Asset[]>(`/api/assets?${p.toString()}`);
@@ -245,9 +245,32 @@ export const api = {
     req<any>(`/api/assets/${id}?delete_file=${deleteFile}`, { method: "DELETE" }),
   catalogSummary: () => req<any>("/api/catalog/summary"),
   // The model library (backend library.py): shelves with counts, and its folder in Explorer.
-  catalogCategories: (type = "") =>
-    req<{ categories: { id: string; label: string; count: number }[]; total: number; folder: string }>(
-      `/api/catalog/categories${type ? `?type=${encodeURIComponent(type)}` : ""}`),
+  catalogCategories: (q: { kind?: string; place?: string; target_game?: string } = {}) => {
+    const p = new URLSearchParams();
+    Object.entries(q).forEach(([k, v]) => v && p.set(k, v));
+    return req<{ categories: { id: string; label: string; count: number }[]; total: number; folder: string }>(
+      `/api/catalog/categories?${p.toString()}`);
+  },
+  catalogGames: (kind: "models" | "media") =>
+    req<{ games: import("../types").GameCount[]; scan: import("../types").CatalogScan }>(`/api/catalog/games?kind=${kind}`),
+  /** Look through the games' folders again, unless the last look is younger than `maxAge` seconds. */
+  catalogScan: (maxAge = 0) =>
+    req<{ started: boolean; scan: import("../types").CatalogScan }>("/api/catalog/scan",
+      { method: "POST", body: JSON.stringify({ max_age_s: maxAge }) }),
+  catalogCleanup: () => req<import("../types").CatalogCleanup>("/api/catalog/cleanup"),
+  clearFailedJobs: () => req<{ removed: number }>("/api/catalog/cleanup/jobs", { method: "POST" }),
+  catalogTrash: () => req<{ items: import("../types").TrashItem[]; bytes: number; folder: string }>("/api/catalog/trash"),
+  trashAssets: (ids: string[]) =>
+    req<{ removed: number }>("/api/catalog/trash", { method: "POST", body: JSON.stringify({ ids }) }),
+  restoreAssets: (ids: string[]) =>
+    req<{ restored: number }>("/api/catalog/trash/restore", { method: "POST", body: JSON.stringify({ ids }) }),
+  emptyTrash: () => req<{ freed: number }>("/api/catalog/trash", { method: "DELETE" }),
+  putPreview: (id: string, picture: Blob) =>
+    fetch(`/api/assets/${id}/preview`, { method: "PUT", body: picture }).then((r) => {
+      if (!r.ok) throw new Error(`preview ${r.status}`);
+      return r.json() as Promise<Asset>;
+    }),
+  blendPreview: (id: string) => req<Asset>(`/api/assets/${id}/preview/blender`, { method: "POST" }),
   revealLibrary: (body: { asset_id?: string; category?: string } = {}) =>
     req<{ ok: boolean; path: string }>("/api/library/reveal", { method: "POST", body: JSON.stringify(body) }),
 

@@ -208,15 +208,14 @@ class JobQueue:
 
         # persist assets. A 3D model goes onto its library shelf first (library.py), so the row,
         # job.outputs and the asset_created event all carry the library path.
-        from .. import library
+        from .. import catalog_games, library
         category = library.normalize_category(job.category or str(job.params.get("category") or ""))
-        models = 0
-        for asset in assets or []:
+        for n, asset in enumerate(assets or []):
+            library.name_from_job(asset, job, n)
             if not asset.category and category:
                 asset.category = category
+            await loop.run_in_executor(None, catalog_games.assign, asset, job)
             if asset.type == AssetType.model:
-                library.name_from_job(asset, job, models)
-                models += 1
                 asset = await loop.run_in_executor(None, library.file_asset, asset)
             db.save_asset(asset)
             job.outputs.append(asset)

@@ -37,4 +37,10 @@ for (const f of FILES) {
   copyFileSync(from, join(dest, f));
   n++;
 }
+// The KTX2 transcoder, for the Catalog's <model-viewer> (src/main.tsx): from here, not from a CDN.
+const basis = join(here, "..", "node_modules", "three", "examples", "jsm", "libs", "basis");
+const basisDest = join(here, "..", "dist", "vendor", "basis");
+mkdirSync(basisDest, { recursive: true });
+for (const f of ["basis_transcoder.js", "basis_transcoder.wasm"]) copyFileSync(join(basis, f), join(basisDest, f));
+
 console.log(`copy-three: ${n} file${n === 1 ? "" : "s"} -> dist/vendor/three`);

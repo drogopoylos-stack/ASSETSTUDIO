@@ -228,6 +228,14 @@ async def _warm_up() -> None:
         await step("model library", _lib.backfill)
     except Exception:
         pass
+    # Name the game of assets made before the Catalog was sorted by game, then look through the
+    # games' folders for models, in a thread of its own (catalog_scan.py).
+    try:
+        from . import catalog_games as _cg, catalog_scan as _cs
+        await step("catalog games", _cg.backfill)
+        _cs.start(max_age_s=3600)
+    except Exception:
+        pass
     # Reclaim what a previous backend left behind: a headless review browser nobody will ever
     # close again, and its profile directory. Measured here at 4 browsers holding 2.3 GB and 4
     # profile directories, from restarts across one afternoon. Early, and in any case before

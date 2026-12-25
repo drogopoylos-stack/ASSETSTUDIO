@@ -35,6 +35,7 @@ const ALL_TABS: { id: TabId; label: string; short?: string }[] = [
   { id: "rig", label: "Rig & Animate", short: "Rig&A" },
   { id: "pipeline", label: "Pipeline" },
   { id: "catalog", label: "Catalog" },
+  { id: "media", label: "Media" },
   { id: "jobs", label: "Jobs" },
   { id: "compare", label: "Compare" },
   { id: "servers", label: "Servers" },

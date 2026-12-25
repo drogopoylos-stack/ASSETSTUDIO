@@ -22,7 +22,7 @@ def check(cond, msg):
     ok += 1
 
 conn = db._connect()
-check(conn.execute("PRAGMA user_version").fetchone()[0] == 2, "schema v2")
+check(conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION, "schema version")
 check("category" in {r[1] for r in conn.execute("PRAGMA table_info(assets)")}, "category column")
 
 # a finished job's model in its scratch folder

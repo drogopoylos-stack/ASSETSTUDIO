@@ -23,7 +23,7 @@ _conn: Optional[sqlite3.Connection] = None
 def _connect() -> sqlite3.Connection:
     global _conn
     if _conn is None:
-        _conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+        _conn = sqlite3.connect(str(DB_PATH), check_same_thread=False, timeout=30)
         _conn.row_factory = sqlite3.Row
         _conn.execute("PRAGMA journal_mode=WAL;")
         _migrate(_conn)
@@ -47,7 +47,7 @@ def _connect() -> sqlite3.Connection:
 #     The tables below predate that rule and cannot take STRICT without a full rebuild,
 #     which is not worth risking on live rows.
 # ---------------------------------------------------------------------------
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 #: Set when the file was written by a build newer than this one. Start-up continues — refusing
 #: to boot would strand the user with no way back — but writes may fail against columns this
@@ -106,9 +106,19 @@ def _migration_2_category(conn: sqlite3.Connection) -> None:
                  "WHERE category IS NULL")
 
 
+def _migration_3_place(conn: sqlite3.Connection) -> None:
+    # Models that live in a game's own folder are listed too (catalog_scan.py). Every row written
+    # before this is a file the Studio holds, which is place ''.
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(assets)").fetchall()}
+    if "place" not in cols:
+        conn.execute("ALTER TABLE assets ADD COLUMN place TEXT NOT NULL DEFAULT ''")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_assets_place ON assets(place)")
+
+
 _MIGRATIONS = {
     1: _migration_1_baseline,
     2: _migration_2_category,
+    3: _migration_3_place,
 }
 
 
@@ -154,8 +164,8 @@ def save_asset(asset: Asset) -> Asset:
         conn.execute(
             """INSERT OR REPLACE INTO assets
                (id,name,stage,type,provider_id,target_game,commercial_ok,cost,created_at,tags,json,
-                category)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                category,place)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 asset.id,
                 asset.name,
@@ -169,6 +179,7 @@ def save_asset(asset: Asset) -> Asset:
                 json.dumps(asset.tags),
                 asset.model_dump_json(),
                 asset.category or "",
+                asset.place or "",
             ),
         )
         conn.commit()
@@ -181,6 +192,44 @@ def get_asset(asset_id: str) -> Optional[Asset]:
     return Asset.model_validate_json(row["json"]) if row else None
 
 
+#: What the Catalog calls models and what it calls media: two lists, never mixed.
+KINDS = {"models": ("model", "animation", "texture"),
+         "media": ("image", "video", "render", "atlas", "other")}
+
+# A model the Studio made that also sits in the game counts as "in the game" (catalog_scan.py).
+_IN_GAME = "(place='game' OR (place='' AND json_extract(json,'$.meta.in_game')=1))"
+
+
+def _scope(kind: Optional[str], place: Optional[str], game: Optional[str],
+           category: Optional[str], type: Optional[str]) -> tuple[str, list[Any]]:
+    """The WHERE shared by the list and every count beside it, so they can never disagree.
+
+    `place`: None = only files the Studio holds, which is what every caller that wants a job input
+    or a recent result means. "all", "ready" (all but work files), "studio", "game", "work" are the Catalog's own views."""
+    q, args = " WHERE place!='hidden'", []
+    if place in (None, "", "studio"):
+        q += " AND place=''"
+    elif place == "game":
+        q += " AND " + _IN_GAME
+    elif place == "ready":
+        q += " AND place!='work'"
+    elif place == "work":
+        q += " AND place='work'"
+    if kind in KINDS:
+        q += " AND type IN (%s)" % ",".join("?" * len(KINDS[kind]))
+        args += KINDS[kind]
+    if game is not None:
+        q += " AND COALESCE(target_game,'')=?"          # "" is a real filter: no game
+        args.append(game)
+    if category is not None:
+        q += " AND COALESCE(category,'')=?"             # "" is a real filter: the unsorted shelf
+        args.append(category)
+    if type:
+        q += " AND type=?"
+        args.append(type)
+    return q, args
+
+
 def list_assets(
     stage: Optional[str] = None,
     target_game: Optional[str] = None,
@@ -190,22 +239,14 @@ def list_assets(
     offset: int = 0,
     category: Optional[str] = None,
     type: Optional[str] = None,
+    kind: Optional[str] = None,
+    place: Optional[str] = None,
 ) -> list[Asset]:
-    q = "SELECT json FROM assets WHERE 1=1"
-    args: list[Any] = []
-    if category is not None:
-        # "" is a real filter: the unsorted shelf.
-        q += " AND COALESCE(category,'')=?"
-        args.append(category)
-    if type:
-        q += " AND type=?"
-        args.append(type)
+    where, args = _scope(kind, place, target_game, category, type)
+    q = "SELECT json FROM assets" + where
     if stage:
         q += " AND stage=?"
         args.append(stage)
-    if target_game:
-        q += " AND target_game=?"
-        args.append(target_game)
     if tag:
         q += " AND tags LIKE ?"
         args.append(f'%"{tag}"%')
@@ -219,17 +260,33 @@ def list_assets(
     return [Asset.model_validate_json(r["json"]) for r in rows]
 
 
-def category_counts(type: Optional[str] = None) -> dict[str, int]:
-    """Assets per library shelf ("" = unsorted), optionally of one type."""
-    q = "SELECT COALESCE(category,'') c, COUNT(*) n FROM assets"
-    args: list[Any] = []
-    if type:
-        q += " WHERE type=?"
-        args.append(type)
-    q += " GROUP BY COALESCE(category,'')"
+def category_counts(type: Optional[str] = None, kind: Optional[str] = None,
+                    place: Optional[str] = None, target_game: Optional[str] = None) -> dict[str, int]:
+    """Assets per library shelf ("" = unsorted), in the same view the list shows."""
+    where, args = _scope(kind, place, target_game, None, type)
     with _lock:
-        rows = _connect().execute(q, args).fetchall()
+        rows = _connect().execute("SELECT COALESCE(category,'') c, COUNT(*) n FROM assets" + where
+                                  + " GROUP BY 1", args).fetchall()
     return {r["c"]: r["n"] for r in rows}
+
+
+def game_counts(kind: Optional[str] = None) -> list[dict[str, Any]]:
+    """Per game: how many the Studio made, are in the game, and are work files. Most first."""
+    where, args = _scope(kind, "all", None, None, None)
+    with _lock:
+        rows = _connect().execute(
+            "SELECT COALESCE(target_game,'') id, COUNT(*) total, SUM(place='') studio, "
+            f"SUM({_IN_GAME}) game, SUM(place='work') work, "
+            "SUM(type='video') videos, MAX(created_at) newest FROM assets" + where + " GROUP BY 1",
+            args).fetchall()
+    return sorted((dict(r) for r in rows), key=lambda r: (r["id"] == "", -(r["total"] - r["work"]), -r["total"]))
+
+
+def linked_assets() -> list[Asset]:
+    """Every row that points into a game's folder, the hidden ones too (catalog_scan.py)."""
+    with _lock:
+        rows = _connect().execute("SELECT json FROM assets WHERE place!=''").fetchall()
+    return [Asset.model_validate_json(r["json"]) for r in rows]
 
 
 def delete_asset(asset_id: str) -> bool:
@@ -243,6 +300,14 @@ def delete_asset(asset_id: str) -> bool:
 # ---------------------------------------------------------------------------
 # Jobs
 # ---------------------------------------------------------------------------
+def delete_job(job_id: str) -> bool:
+    with _lock:
+        conn = _connect()
+        cur = conn.execute("DELETE FROM jobs WHERE id=?", (job_id,))
+        conn.commit()
+    return cur.rowcount > 0
+
+
 def save_job(job: Job) -> Job:
     with _lock:
         conn = _connect()
@@ -314,11 +379,11 @@ def reconcile_orphans(active_ids: set[str]) -> int:
 def stats_summary() -> dict[str, Any]:
     with _lock:
         conn = _connect()
-        total_assets = conn.execute("SELECT COUNT(*) c FROM assets").fetchone()["c"]
+        total_assets = conn.execute("SELECT COUNT(*) c FROM assets WHERE place=''").fetchone()["c"]
         total_cost = conn.execute("SELECT COALESCE(SUM(cost),0) s FROM assets").fetchone()["s"]
         by_stage = {
             r["stage"]: r["c"]
-            for r in conn.execute("SELECT stage, COUNT(*) c FROM assets GROUP BY stage").fetchall()
+            for r in conn.execute("SELECT stage, COUNT(*) c FROM assets WHERE place='' GROUP BY stage").fetchall()
         }
         by_provider_cost = {
             r["provider_id"]: r["s"]
@@ -327,7 +392,7 @@ def stats_summary() -> dict[str, Any]:
             ).fetchall()
         }
         non_commercial = conn.execute(
-            "SELECT COUNT(*) c FROM assets WHERE commercial_ok=0"
+            "SELECT COUNT(*) c FROM assets WHERE commercial_ok=0 AND place=''"
         ).fetchone()["c"]
         jobs_running = conn.execute(
             "SELECT COUNT(*) c FROM jobs WHERE status IN ('queued','running')"

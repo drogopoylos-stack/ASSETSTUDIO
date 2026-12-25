@@ -33,6 +33,7 @@ const PAGES: Record<string, React.LazyExoticComponent<React.FC>> = {
   rig: lazy(() => import("./pages/Rig")),
   pipeline: lazy(() => import("./pages/Pipeline")),
   catalog: lazy(() => import("./pages/Catalog")),
+  media: lazy(() => import("./pages/Media")),
   jobs: lazy(() => import("./pages/Jobs")),
   compare: lazy(() => import("./pages/Compare")),
   servers: lazy(() => import("./pages/Servers")),

@@ -184,6 +184,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "session_defaults": {"model": "default", "permission_mode": "acceptEdits", "fork": False},
     # extra folders opened in the Workspace that aren't Claude Code projects (yet)
     "workspace_roots": [],
+    # Scratch folders the Catalog also looks through for models: each child named <game>-<task>
+    # belongs to that game (catalog_games.py). The games' own folders are always looked through.
+    "catalog_scan_dirs": [],
     # First run on a new PC, nothing open yet: open the folders that look like their projects
     # (Claude Code's own registry first, then Desktop/Documents/Downloads/dev…). Only when EMPTY.
     "workspace_autodiscover": True,

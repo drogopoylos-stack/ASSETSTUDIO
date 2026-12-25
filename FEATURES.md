@@ -8,7 +8,7 @@ This file is made from the code. A git hook builds it again on each commit, and 
 - Everything else - every route, page, setting, program and test - is read from the code.
 - `scripts/features/verify.py` checks a running installation against this file.
 
-**Size:** 19 features, 42 API groups with 367 endpoints, 21 UI pages, 105 settings, 155 test suites.
+**Size:** 19 features, 42 API groups with 377 endpoints, 22 UI pages, 106 settings, 156 test suites.
 
 ## How to check an installation
 
@@ -1003,7 +1003,7 @@ assets in code.
 
 **Backend modules:** `agent_glb`, `glb`, `live_forge`, `library`, `assets_index`, `engine_tags`
 
-**Test suites for this feature:** `agent_glb_test.py`, `animate_test.py`, `apireflect_test.py`, `detail_test.py`, `editor_place_test.py`, `engine_test.py`, `features_map_test.py`, `forge_review_test.py`, `glb_test.py`, `goblin_bench_test.py`, `library_test.py`, `live_stage_test.py`, `live_stream_test.py`, `live_tabs_reap_test.py`, `live_test.py`, `live_view_test.py`, `livepick_test.py`, `mcp_engine_test.py`, `model_cmd_test.py`, `navigate_test.py`, `new_game_test.py`, `open_path_test.py`, `perf_test.py`, `polyhaven_test.py`, `polypizza_test.py`, `refs_test.py`, `review_tabs_test.py`, `scene_api_test.py`, `skills_test.py`, `subagents_scan_test.py`, `terrain_test.py`, `test:agenttokens`, `test:constraints`, `test:curve`, `test:draw`, `test:edit`, `test:engineinuse`, `test:forgescript`, `test:graph`, `test:handles`, `test:handrig`, `test:hands`, `test:livemirror`, `test:material`, `test:meshedit`, `test:model`, `test:modstack`, `test:nav`, `test:open`, `test:openmodel`, `test:ops`, `test:opswire`, `test:paint`, `test:pollshare`, `test:presets`, `test:runtime`, `test:sculpt`, `test:settingsswitches`, `test:shading`, `test:shapekeys`, `test:stage`, `test:terrain`, `test:terraintool`, `test:verts`, `test:weightpaint`, `visibility_test.py`
+**Test suites for this feature:** `agent_glb_test.py`, `animate_test.py`, `apireflect_test.py`, `catalog_test.py`, `detail_test.py`, `editor_place_test.py`, `engine_test.py`, `features_map_test.py`, `forge_review_test.py`, `glb_test.py`, `goblin_bench_test.py`, `library_test.py`, `live_stage_test.py`, `live_stream_test.py`, `live_tabs_reap_test.py`, `live_test.py`, `live_view_test.py`, `livepick_test.py`, `mcp_engine_test.py`, `model_cmd_test.py`, `navigate_test.py`, `new_game_test.py`, `open_path_test.py`, `perf_test.py`, `polyhaven_test.py`, `polypizza_test.py`, `refs_test.py`, `review_tabs_test.py`, `scene_api_test.py`, `skills_test.py`, `subagents_scan_test.py`, `terrain_test.py`, `test:agenttokens`, `test:constraints`, `test:curve`, `test:draw`, `test:edit`, `test:engineinuse`, `test:forgescript`, `test:graph`, `test:handles`, `test:handrig`, `test:hands`, `test:livemirror`, `test:material`, `test:meshedit`, `test:model`, `test:modstack`, `test:nav`, `test:open`, `test:openmodel`, `test:ops`, `test:opswire`, `test:paint`, `test:pollshare`, `test:presets`, `test:runtime`, `test:sculpt`, `test:settingsswitches`, `test:shading`, `test:shapekeys`, `test:stage`, `test:terrain`, `test:terraintool`, `test:verts`, `test:weightpaint`, `visibility_test.py`
 
 #### API `engine` - `/api/engine`, 15 endpoints
 
@@ -1127,7 +1127,7 @@ rigging, optimisation and QA. Each stage uses a free local model or a paid API.
 
 **Parts:** `jobs`, `providers`, `services`, `uploads`, `page:image`, `page:video`, `page:studio2d`, `page:studio3d`, `page:texture`, `page:rig`, `page:pipeline`, `page:jobs`, `page:servers`
 
-**Test suites for this feature:** `delegates_test.py`, `lato2_test.py`, `library_test.py`, `minimax_h3_image_test.py`, `picture_owner_test.py`, `queue_guard_test.py`, `remote_test.py`, `skintokens_test.py`, `test:pollshare`, `video_test.py`
+**Test suites for this feature:** `catalog_test.py`, `delegates_test.py`, `lato2_test.py`, `library_test.py`, `minimax_h3_image_test.py`, `picture_owner_test.py`, `queue_guard_test.py`, `remote_test.py`, `skintokens_test.py`, `test:pollshare`, `video_test.py`
 
 #### API `jobs` - `/api`, 6 endpoints
 
@@ -1145,8 +1145,8 @@ Code: `backend/asset_studio/routers/jobs.py`
 | POST | `/api/pipeline` | Run steps sequentially, feeding each step's output assets into the next. |
 
 - Settings: `auto_start_services`, `min_free_gb`, `min_free_ram_gb`, `monthly_spend_cap_usd`, `serialize_local_jobs`
-- Pages that use it: `page:catalog`, `page:image`, `page:jobs`, `page:pipeline`, `page:rig`, `page:shell`, `page:studio2d`, `page:studio3d`, `page:texture`
-- Tests: `delegates_test.py`, `library_test.py`, `picture_owner_test.py`, `remote_test.py`
+- Pages that use it: `page:image`, `page:jobs`, `page:pipeline`, `page:rig`, `page:shell`, `page:studio2d`, `page:studio3d`, `page:texture`
+- Tests: `catalog_test.py`, `delegates_test.py`, `library_test.py`, `picture_owner_test.py`, `remote_test.py`
 
 #### API `providers` - `/api/providers`, 8 endpoints
 
@@ -1268,26 +1268,34 @@ Code: `frontend/src/pages/Servers.tsx` and 34 files it loads
 
 ### 13. Catalog and Compare
 
-**What it is.** The Catalog keeps every asset with its preview, tags, provider, prompt, cost
-and a commercial-use flag. Compare runs two providers on the same input.
+**What it is.** The Catalog keeps every 3D model, sorted by game: made by a Studio job, made in
+Blender, or found in the game's own folder. The Media tab keeps the pictures and videos the
+Studio made, sorted by project. Compare runs two providers on the same input.
 
 **Must work:**
-- The Catalog lists and filters assets, shows the shelves with their counts, and edits the
-  metadata (`GET /api/assets`, `GET /api/catalog/categories`).
+- The Catalog lists the games with their counts and the models of each, and filters them by
+  place, category and search (`GET /api/catalog/games`, `GET /api/assets`,
+  `GET /api/catalog/categories`).
+- A scan finds the models in the games' folders (`POST /api/catalog/scan`). It lists them where
+  they are: it never moves, renames or deletes a file in a game.
+- A model with no picture gets one the first time its card is on screen.
 - A 3D model made outside a job can be imported (`POST /api/library/import`).
+- Clean-up offers only what no project, note or job uses, and never a good or bad reference
+  (`GET /api/catalog/cleanup`). It moves files to `data/trash`, and Restore brings them back.
 - The Dashboard warns when there are assets that are not for commercial use.
 - Compare runs two providers side by side (`POST /api/agent/compare`).
 
 **How to check:**
-1. `GET /api/assets`, `GET /api/catalog/summary`, `GET /api/catalog/categories` and
-   `GET /api/agent/runs` answer.
-2. Open the Catalog tab. The asset made in the pipeline check is there, with its preview.
+1. `GET /api/assets`, `GET /api/catalog/summary`, `GET /api/catalog/categories`,
+   `GET /api/catalog/games`, `GET /api/catalog/cleanup` and `GET /api/agent/runs` answer.
+2. Open the Catalog tab. The model made in the pipeline check is there, under its game.
+3. Open the Media tab. The picture made in the image check is there, and no model is.
 
-**Parts:** `catalog`, `agent`, `page:catalog`, `page:compare`
+**Parts:** `catalog`, `agent`, `page:catalog`, `page:media`, `page:compare`
 
-**Test suites for this feature:** `library_test.py`
+**Test suites for this feature:** `catalog_test.py`, `library_test.py`
 
-#### API `catalog` - `/api`, 11 endpoints
+#### API `catalog` - `/api`, 21 endpoints
 
 Code: `backend/asset_studio/routers/catalog.py`
 
@@ -1295,20 +1303,31 @@ Code: `backend/asset_studio/routers/catalog.py`
 
 | Method | Path | What it does |
 | --- | --- | --- |
-| GET | `/api/assets` |  |
+| GET | `/api/assets` | `kind`: "models" or "media". |
 | GET | `/api/catalog/categories` | The library shelves with how many assets each holds: the fixed ones first (also when empty, so the Catalog always offers them), then any shelf an agent invented, then un… |
+| GET | `/api/catalog/games` | Every game that has assets, with how many: made in the Studio, in the game, work files. |
+| POST | `/api/catalog/scan` | Look through the games' folders for models, and for what is still in use. |
+| GET | `/api/catalog/cleanup` | What nothing uses: assets with no trace in any project, and jobs that ended with nothing. |
+| POST | `/api/catalog/cleanup/jobs` |  |
+| GET | `/api/catalog/trash` |  |
+| POST | `/api/catalog/trash` | Move assets to data/trash. |
+| POST | `/api/catalog/trash/restore` |  |
+| DELETE | `/api/catalog/trash` | Delete the trash for good. |
 | GET | `/api/catalog/summary` |  |
 | GET | `/api/assets/{asset_id}` |  |
 | PATCH | `/api/assets/{asset_id}` |  |
 | DELETE | `/api/assets/{asset_id}` |  |
 | GET | `/api/assets/{asset_id}/file` |  |
 | GET | `/api/assets/{asset_id}/preview` |  |
+| PUT | `/api/assets/{asset_id}/preview` | The Catalog draws a model that has no picture once, and keeps the picture here. |
+| POST | `/api/assets/{asset_id}/preview/blender` | The picture of a .blend, which no browser can open: Blender draws it. |
 | GET | `/api/file` | Serve any file under the data dir (previews, turntables, job outputs). |
 | POST | `/api/library/reveal` | Open the library in Explorer: an asset's file selected, a shelf, or the whole library. |
 | POST | `/api/library/import` | Add a 3D model made outside a Studio job (Blender, a download, an older run) to the library and the Catalog. |
 
-- Pages that use it: `page:catalog`, `page:compare`, `page:dashboard`, `page:image`, `page:pipeline`, `page:rig`, `page:settings`, `page:studio2d`, `page:studio3d`, `page:texture`
-- Tests: `library_test.py`
+- Settings: `catalog_scan_dirs`, `workspace_roots`
+- Pages that use it: `page:catalog`, `page:compare`, `page:dashboard`, `page:image`, `page:media`, `page:pipeline`, `page:rig`, `page:settings`, `page:studio2d`, `page:studio3d`, `page:texture`
+- Tests: `catalog_test.py`, `library_test.py`
 
 #### API `agent` - `/api/agent`, 4 endpoints
 
@@ -1329,9 +1348,16 @@ Code: `backend/asset_studio/routers/agent.py`
 
 #### UI `page:catalog` - Catalog (tab)
 
-Code: `frontend/src/pages/Catalog.tsx` and 34 files it loads
+Code: `frontend/src/pages/Catalog.tsx` and 37 files it loads
 
-- API groups it calls: `catalog`, `jobs`, `settings`
+- API groups it calls: `catalog`, `settings`
+- Tests: **none reach this page.**
+
+#### UI `page:media` - Media (tab)
+
+Code: `frontend/src/pages/Media.tsx` and 36 files it loads
+
+- API groups it calls: `catalog`, `settings`
 - Tests: **none reach this page.**
 
 #### UI `page:compare` - Compare (tab)
@@ -1598,7 +1624,7 @@ Code: `backend/asset_studio/routers/settings.py`
 
 - Settings: `boost`, `boost_bash_chars`, `boost_codex_tool_tokens`, `boost_compress`, `boost_directive`, `boost_level`, `boost_prefetch`, `boost_tool_output`, `cc_autolearn`, `cc_graphify`, `cc_output_style`, `cc_rtk`, `cc_web_tools`, `plugins`, `remote`, `remote_bot`, `remote_channel`, `remote_channel_name`, `remote_images`, `remote_token`, `sweep_browser_windows`
 - Programs it calls: `graphify`, `rtk`
-- Pages that use it: `page:catalog`, `page:chat`, `page:compare`, `page:dashboard`, `page:engine`, `page:image`, `page:jobs`, `page:mission`, `page:pipeline`, `page:plans`, `page:rig`, `page:servers`, `page:settings`, `page:shell`, `page:studio2d`, `page:studio3d`, `page:team`, `page:texture`, `page:workflows`, `page:workspace`
+- Pages that use it: `page:catalog`, `page:chat`, `page:compare`, `page:dashboard`, `page:engine`, `page:image`, `page:jobs`, `page:media`, `page:mission`, `page:pipeline`, `page:plans`, `page:rig`, `page:servers`, `page:settings`, `page:shell`, `page:studio2d`, `page:studio3d`, `page:team`, `page:texture`, `page:workflows`, `page:workspace`
 - Tests: `agents_parallel_test.py`, `boost_test.py`, `codex_account_test.py`, `deepseek_test.py`, `delegation_test.py`, `engine_fixes_test.py`, `graph_scope_test.py`, `install_test.py`, `live_test.py`, `mcp_engine_test.py`, `phone_test.py`, `queue_guard_test.py`, `remote_test.py`, `rtk_test.py`, `side_question_test.py`, `subagent_notes_test.py`, `web_tools_test.py`
 
 #### API `skills` - `/api/skills`, 7 endpoints
@@ -1715,6 +1741,7 @@ Slow, and left out of "all": `keeper_live_test.py`. Run it by name.
 | `attention_test.py` | backend | `mission`, `plans` | Who needs you: the three states, the order, and the switch. |
 | `boost_test.py` | backend | `codex`, `settings` | BOOST: the local economies, and the promise that each number on the button is real. |
 | `cache_guard_test.py` | backend | `mission` | The prompt-cache guard, the screenshot shrink and the no-work ledger rows. |
+| `catalog_test.py` | backend | `catalog`, `jobs` | The Catalog by game: names, the walk over the games' folders, what counts as used, the trash. |
 | `cc_control_test.py` | backend | - | A TOOL CALL THAT WAITS FOR THE HOST MUST NOT WAIT FOREVER. |
 | `claude_accounts_test.py` | backend | `auth`, `mission`, `plans` | Several Claude accounts: which one is kept, which one is used, and whose usage is shown. |
 | `claude_compact_test.py` | backend | `mission`, `plans` | Claude context meter regression tests, isolated from accounts and vendor calls. |
@@ -1876,6 +1903,7 @@ Read from `settings.get(...)` in the backend. The label is the one the Settings 
 | `boost_level` | - | `"safe"` | `settings` |
 | `boost_prefetch` | - | `True` | `settings` |
 | `boost_tool_output` | - | `True` | `settings` |
+| `catalog_scan_dirs` | - | - | `catalog` |
 | `cc_1m` | 1M context | `True` | `mission`, `plans` |
 | `cc_agent_profiles` | - | `True` | `agent_profiles` |
 | `cc_animate` | Animation review | `False` | `live` |
@@ -1970,7 +1998,7 @@ Read from `settings.get(...)` in the backend. The label is the one the Settings 
 | `voice_model` | - | - | `voice` |
 | `voice_task` | - | - | `voice` |
 | `workspace_autodiscover` | - | `True` | `workspace` |
-| `workspace_roots` | - | - | `mission`, `plans`, `workspace` |
+| `workspace_roots` | - | - | `catalog`, `mission`, `plans`, `workspace` |
 
 ## Skills shipped with the Studio
 

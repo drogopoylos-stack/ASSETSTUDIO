@@ -23,6 +23,7 @@ export type TabId =
   | "rig"
   | "pipeline"
   | "catalog"
+  | "media"
   | "jobs"
   | "compare"
   | "servers"
@@ -212,7 +213,7 @@ let noteSeq = 1;
 
 const TAB_SLUGS: TabId[] = [
   "dashboard", "mission", "workspace", "workflows", "team", "chat", "plans", "image", "video", "studio2d", "studio3d", "texture", "rig",
-  "pipeline", "catalog", "jobs", "compare", "servers", "settings",
+  "pipeline", "catalog", "media", "jobs", "compare", "servers", "settings",
 ];
 // Last known plugin state, so a reload paints the right tabs immediately instead of
 // showing a disabled tab until the fetch lands.

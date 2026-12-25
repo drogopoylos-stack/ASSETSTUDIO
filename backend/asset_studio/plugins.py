@@ -62,7 +62,9 @@ PLUGINS: list[dict[str, Any]] = [
     {"id": "pipeline", "kind": "tab", "group": "Asset generation", "label": "Pipeline",
      "desc": "Chain the stages together: prompt to a finished, optimised game asset."},
     {"id": "catalog", "kind": "tab", "group": "Asset generation", "label": "Catalog",
-     "desc": "Everything the Studio has generated, searchable, with tags and licences."},
+     "desc": "Every 3D model, sorted by game: made in the Studio, in Blender, or found in the game's folder."},
+    {"id": "media", "kind": "tab", "group": "Asset generation", "label": "Media",
+     "desc": "The pictures and videos the Studio made, sorted by project."},
     {"id": "compare", "kind": "tab", "group": "Asset generation", "label": "Compare",
      "desc": "Put two results side by side and pick the better one."},
 

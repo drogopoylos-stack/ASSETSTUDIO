@@ -227,13 +227,61 @@
      "function": "list_assets",
      "method": "GET",
      "path": "/api/assets",
-     "summary": ""
+     "summary": "`kind`: \"models\" or \"media\"."
     },
     {
      "function": "categories",
      "method": "GET",
      "path": "/api/catalog/categories",
      "summary": "The library shelves with how many assets each holds: the fixed ones first (also when empty, so the Catalog always offers them), then any shelf an agent invented, then un…"
+    },
+    {
+     "function": "games",
+     "method": "GET",
+     "path": "/api/catalog/games",
+     "summary": "Every game that has assets, with how many: made in the Studio, in the game, work files."
+    },
+    {
+     "function": "start_scan",
+     "method": "POST",
+     "path": "/api/catalog/scan",
+     "summary": "Look through the games' folders for models, and for what is still in use."
+    },
+    {
+     "function": "cleanup",
+     "method": "GET",
+     "path": "/api/catalog/cleanup",
+     "summary": "What nothing uses: assets with no trace in any project, and jobs that ended with nothing."
+    },
+    {
+     "function": "clear_jobs",
+     "method": "POST",
+     "path": "/api/catalog/cleanup/jobs",
+     "summary": ""
+    },
+    {
+     "function": "trash_list",
+     "method": "GET",
+     "path": "/api/catalog/trash",
+     "summary": ""
+    },
+    {
+     "function": "trash",
+     "method": "POST",
+     "path": "/api/catalog/trash",
+     "summary": "Move assets to data/trash."
+    },
+    {
+     "function": "trash_restore",
+     "method": "POST",
+     "path": "/api/catalog/trash/restore",
+     "summary": ""
+    },
+    {
+     "function": "trash_empty",
+     "method": "DELETE",
+     "path": "/api/catalog/trash",
+     "summary": "Delete the trash for good."
     },
     {
      "function": "summary",
@@ -272,6 +320,18 @@
      "summary": ""
     },
     {
+     "function": "put_preview",
+     "method": "PUT",
+     "path": "/api/assets/{asset_id}/preview",
+     "summary": "The Catalog draws a model that has no picture once, and keeps the picture here."
+    },
+    {
+     "function": "render_blend_preview",
+     "method": "POST",
+     "path": "/api/assets/{asset_id}/preview/blender",
+     "summary": "The picture of a .blend, which no browser can open: Blender draws it."
+    },
+    {
      "function": "serve_file",
      "method": "GET",
      "path": "/api/file",
@@ -296,6 +356,7 @@
     "compare",
     "dashboard",
     "image",
+    "media",
     "pipeline",
     "rig",
     "settings",
@@ -308,8 +369,12 @@
    ],
    "programs": [],
    "purpose": "Asset catalog: list/filter, detail, edit metadata, serve files, summary.",
-   "settings": [],
+   "settings": [
+    "catalog_scan_dirs",
+    "workspace_roots"
+   ],
    "tests": [
+    "catalog_test.py",
     "library_test.py"
    ]
   },
@@ -954,7 +1019,6 @@
    ],
    "file": "backend/asset_studio/routers/jobs.py",
    "pages": [
-    "catalog",
     "image",
     "jobs",
     "pipeline",
@@ -977,6 +1041,7 @@
     "serialize_local_jobs"
    ],
    "tests": [
+    "catalog_test.py",
     "delegates_test.py",
     "library_test.py",
     "picture_owner_test.py",
@@ -2359,6 +2424,7 @@
     "engine",
     "image",
     "jobs",
+    "media",
     "mission",
     "pipeline",
     "plans",
@@ -3783,6 +3849,7 @@
     "agent_glb_test.py",
     "animate_test.py",
     "apireflect_test.py",
+    "catalog_test.py",
     "detail_test.py",
     "editor_place_test.py",
     "engine_test.py",
@@ -3876,6 +3943,7 @@
     "/api/services"
    ],
    "tests": [
+    "catalog_test.py",
     "delegates_test.py",
     "lato2_test.py",
     "library_test.py",
@@ -3896,15 +3964,19 @@
     "catalog",
     "agent",
     "page:catalog",
+    "page:media",
     "page:compare"
    ],
    "smoke": [
     "/api/agent/runs",
     "/api/assets",
     "/api/catalog/categories",
+    "/api/catalog/cleanup",
+    "/api/catalog/games",
     "/api/catalog/summary"
    ],
    "tests": [
+    "catalog_test.py",
     "library_test.py"
    ],
    "title": "Catalog and Compare"
@@ -4044,7 +4116,6 @@
   "catalog": {
    "areas": [
     "catalog",
-    "jobs",
     "settings"
    ],
    "file": "frontend/src/pages/Catalog.tsx",
@@ -4160,6 +4231,16 @@
    ],
    "file": "frontend/src/pages/Jobs.tsx",
    "label": "Jobs",
+   "tests": [],
+   "window": "tab"
+  },
+  "media": {
+   "areas": [
+    "catalog",
+    "settings"
+   ],
+   "file": "frontend/src/pages/Media.tsx",
+   "label": "Media",
    "tests": [],
    "window": "tab"
   },
@@ -4504,6 +4585,13 @@
    "defaults": [
     "True"
    ],
+   "label": ""
+  },
+  "catalog_scan_dirs": {
+   "areas": [
+    "catalog"
+   ],
+   "defaults": [],
    "label": ""
   },
   "cc_1m": {
@@ -5283,6 +5371,7 @@
   },
   "workspace_roots": {
    "areas": [
+    "catalog",
     "mission",
     "plans",
     "workspace"
@@ -5440,6 +5529,23 @@
     ],
     "pages": [],
     "summary": "The prompt-cache guard, the screenshot shrink and the no-work ledger rows."
+   },
+   "catalog_test.py": {
+    "areas": [
+     "catalog",
+     "jobs"
+    ],
+    "modules": [
+     "catalog_games",
+     "catalog_scan",
+     "config",
+     "db",
+     "library",
+     "models",
+     "routers.catalog"
+    ],
+    "pages": [],
+    "summary": "The Catalog by game: names, the walk over the games' folders, what counts as used, the trash."
    },
    "cc_control_test.py": {
     "areas": [],

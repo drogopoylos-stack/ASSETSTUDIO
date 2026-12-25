@@ -73,6 +73,32 @@ export interface Asset {
   parent_id?: string | null;
   created_at: number;
   category?: string;   // library shelf: "weapon", "enemy", "main-character"... "" = unsorted
+  /** "" = a file the Studio holds; "game" / "work" = a model that lives in a game's own folder. */
+  place?: string;
+}
+
+/** One game in the Catalog's list (backend db.game_counts). `id` "" = assets that belong to none. */
+export interface GameCount {
+  id: string;
+  total: number;
+  studio: number;
+  game: number;
+  work: number;
+  videos: number;
+  newest: number;
+}
+
+export interface CatalogScan { running: boolean; error: string; finished: number }
+
+export interface CatalogCleanup {
+  assets: Asset[];
+  bytes: number;
+  scan: CatalogScan;
+  failed_jobs: { id: string; label: string; stage: string; status: string; created_at: number; error: string }[];
+}
+
+export interface TrashItem {
+  id: string; name: string; type: AssetType; target_game: string; at: number; size_bytes: number; preview: string;
 }
 
 export interface Job {
