@@ -151,7 +151,7 @@ for _p in (DATA_DIR, ASSETS_DIR, JOBS_DIR):
 # ---------------------------------------------------------------------------
 DEFAULT_SETTINGS: dict[str, Any] = {
     "host": "127.0.0.1",
-    "port": 8778,
+    "port": 8780,
     "default_providers": {
         "video": "minimax-h3",
         "image2d": "placeholder-image",
@@ -225,6 +225,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 25 MB of them, and that strip edits old history: the API drops every thinking block after it
     # and the whole conversation is written again. Measured: 56% of the bytes, the same pixels.
     "cc_image_shrink": True,
+    # Different pictures the main chat may open in 30 minutes before the rest must go to a cheaper
+    # agent (btw_hook -> picture_gate). 0 = no limit.
+    "cc_picture_limit": 5,
     # CLAUDE_CODE_AUTO_COMPACT_WINDOW for new Claude sessions, in tokens. 0 = the CLI's own
     # threshold (about 967k on a 1M window). A smaller window costs memory of the conversation
     # and saves the cache reads of a huge context on every request.
@@ -242,12 +245,24 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Read at launch only, and deliberately NOT in `_note_sig()` — it changes no prompt text, so it
     # rides the next natural start rather than forcing a respawn.
     "cc_compact_window": 400000,
+    # Characters of ONE command output that go into the chat; the rest goes to a file that the agent can
+    # read. 0 = the CLI's own limit (30000). Command output was 40% of what the main chats cost.
+    "cc_bash_output_chars": 0,
     # auto-capture reusable build knowledge as personal skills (studio-ui/game/backend/integrations/
     # general) while you work — OFF by default (it is the biggest note, ~1900 tokens a turn);
     # toggle on from the chat box (🎓) or Settings.
     "cc_autolearn": False,
     # inject the persistent auto-memory (MEMORY.md) on sends; OFF = tell Claude not to read/use/update it.
     "cc_memory": True,
+    # The user's own connector switches: {project id: [server name]}. Without one, a connector is off
+    # in a project whose chats never used it (mcp_switches.py).
+    "cc_mcp_off": {},
+    "cc_mcp_on": {},
+    # A subagent type per model and effort, so "send an Opus 5.6 agent at xhigh" launches exactly that
+    # (agent_profiles.py).
+    "cc_agent_profiles": True,
+    # A chat can give a task to another agent: GPT, or Claude on this or another account (delegation.py).
+    "cc_delegate": True,
     # Fast mode: Claude Opus with faster output (it does NOT drop to a smaller model). Applies to
     # the Opus models only — Fable/Sonnet/Haiku ignore it. Headless sessions must opt in, so the
     # Studio writes the opt-in into the per-session settings file it already passes.
@@ -270,6 +285,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # hosted, so dictation costs the GPU nothing — exactly when it matters, because the GPU is
     # busy generating assets. Local stays the default: it needs no key and no network.
     "voice_engine": "local",
+    # The phone's own small server (phone.py). Off until the user switches it on in Settings -> Phone.
+    "phone_access": False,
+    # Not 8778: that is the phone port of the full Asset Studio (8780 is this app's own port).
+    "phone_port": 8779,
+    "phone_awake": "work",           # keep the PC awake for the phone: "work" (an agent works), "always", "off"
+    "phone_away": "",                # "cloudflare" or "tailscale": reachable outside the house (phone_away.py)
     # whisper-large-v3 on purpose, NOT -turbo. Turbo is a distilled model and Groq's translations
     # endpoint does not accept it at all — and voice_task defaults to "translate", so turbo would
     # break the one thing this is used for.
@@ -495,6 +516,9 @@ def first_run_seed() -> dict[str, Any]:
     return {}
 
 
+OLD_PORT = 8778                      # the port of Light before 2026.12.30
+
+
 class Settings:
     """Lazy JSON-backed settings store. Reloads from disk; writes atomically."""
 
@@ -524,6 +548,17 @@ class Settings:
         # set, gone, with no trace and nothing to restore from. Keep the bad bytes aside
         # first; only then is falling back to defaults a safe thing to do.
         data = quarantine.safe_load_json(self.path, {}, expect=dict)
+        # Light moved from port 8778, the phone port of the full Studio, to 8780. A save writes every
+        # default, so an older install holds the old number. It goes to disk too: the desktop window
+        # looks on 8780, and graph_hook reads the file itself.
+        if data.get("port") == OLD_PORT:
+            data = {**data, "port": DEFAULT_SETTINGS["port"]}
+            try:
+                tmp = self.path.with_suffix(".port.tmp")
+                tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                fsutil.replace(tmp, self.path)
+            except OSError:
+                pass
         # deep-merge defaults so new keys appear after upgrades
         merged = _deep_merge(DEFAULT_SETTINGS, data)
         return merged

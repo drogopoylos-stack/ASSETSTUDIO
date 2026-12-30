@@ -8,7 +8,7 @@
 ; skills. What it fetches while installing, because it cannot be shipped: Claude Code (Anthropic's
 ; own installer), the Codex CLI and the Chromium the web tools use. Node.js through winget, if ticked.
 ;
-; It installs beside the full Asset Studio: its own folder, application ID and port (8778).
+; It installs beside the full Asset Studio: its own folder, application ID and port (8780).
 ;
 ; Per user, no administrator: the app writes its data\ folder next to itself, which a folder under
 ; Program Files would forbid.

@@ -162,8 +162,11 @@ def pause(root: str, timeout: float = 5.0) -> None:
         th.join(timeout=timeout)   # join OUTSIDE the lock — the watch loop takes it to bump versions
 
 
-def changes_since(since: int) -> dict:
-    """Current version + the distinct paths that changed after ``since``.
+def changes_since(since: int, root: str = "") -> dict:
+    """Current version + the distinct paths under ``root`` that changed after ``since``.
+
+    One thread watches every project on the screen, so without ``root`` a file written in one project
+    made all of them read their file tree and run git again.
 
     ``since < 0`` (or already current) returns no paths — used by the client to
     prime its baseline on first poll without triggering a spurious refresh."""
@@ -172,8 +175,9 @@ def changes_since(since: int) -> dict:
             return {"version": _version, "paths": []}
         seen: set[str] = set()
         out: list[str] = []
+        under = _norm(root) + "/" if root else ""
         for v, p in _recent:
-            if v > since and p not in seen:
+            if v > since and p not in seen and p.replace("\\", "/").lower().startswith(under):
                 seen.add(p)
                 out.append(p)
         return {"version": _version, "paths": out}

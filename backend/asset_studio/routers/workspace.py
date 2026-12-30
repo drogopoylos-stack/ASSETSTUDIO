@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import mimetypes
+import os
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
@@ -67,7 +68,7 @@ def changes(root: str = Query(""), since: int = 0):
     from .. import fswatch
     if root and workspace._within(Path(root), workspace._browse_roots()):
         fswatch.ensure_watching(str(Path(root).resolve()))
-    return fswatch.changes_since(since)
+    return fswatch.changes_since(since, root)
 
 
 @router.get("/search")
@@ -154,10 +155,91 @@ def copy(body: DestBody):
 
 
 @router.get("/resolve")
-def resolve_path(path: str = Query(...), root: str = Query("")):
+def resolve_path(path: str = Query(...), root: str = Query(""), strict: bool = False):
     """Where a chat link actually points, without opening anything — for "copy full path".
-    Same resolver as the thumbnail and reveal, so all three agree on which file is meant."""
+    Same resolver as the thumbnail and reveal, so all three agree on which file is meant.
+
+    `strict`: only "is this exact file there", with no search by name."""
+    if strict:
+        got = _exact(path)
+        if got:
+            return {"path": got}
+        raise HTTPException(status_code=404, detail="not there")
     return {"path": str(_guard(workspace._locate_for_view, path, root))}
+
+
+def _exact(path: str) -> str:
+    """The exact file or folder, or "". Absolute, or from the user's own folder
+    (`Downloads/KAPOW-3d/vlad-boots.png`). Never a search: a stat or two."""
+    try:
+        p = Path(os.path.expandvars(os.path.expanduser(str(path or "").strip())))
+        if p.is_absolute():
+            # A folder too: "1-shots" under the folder a message names is a link to that folder.
+            return str(p.resolve()) if p.exists() else ""
+        mine = workspace._from_user_home(p)
+        return str(mine) if mine is not None else ""
+    except Exception:
+        return ""
+
+
+class FirstBody(BaseModel):
+    paths: list[str] = []
+    # Folders to look in by NAME when no exact place exists: a file the agent moved later
+    # (KAPOW-3d/vlad-boots.png -> KAPOW-3d/v1-old/vlad-boots.png). Bounded, see `_under`.
+    under: list[str] = []
+    name: str = ""
+
+
+def _under(dirs: list, name: str) -> str:
+    """`name` inside these folders, at most 3 levels down and 4000 entries in all, newest first
+    when several match. "" when it is not there."""
+    want = Path(str(name or "").replace("\\", "/")).name.lower()
+    if not want:
+        return ""
+    seen = 0
+    hits: list = []
+    for d in dirs[:8]:
+        got = _exact(d)
+        if not got or not Path(got).is_dir():
+            continue
+        base = Path(got)
+        depth0 = len(base.parts)
+        for dp, ds, fs in os.walk(base):
+            ds[:] = [x for x in ds if x not in ("node_modules", ".git", ".venv", "__pycache__")]
+            if len(Path(dp).parts) - depth0 >= 3:
+                ds[:] = []
+            seen += len(fs) + len(ds)
+            for f in fs + ds:
+                if f.lower() == want:
+                    hits.append(Path(dp) / f)
+            if seen > 4000:
+                break
+        if hits or seen > 4000:
+            break
+    if not hits:
+        return ""
+    try:
+        return str(max(hits, key=lambda p: p.stat().st_mtime).resolve())
+    except OSError:
+        return str(hits[0])
+
+
+@router.post("/first")
+def first_existing(body: FirstBody):
+    """The first of these places that exists, for a name written in a chat answer.
+
+    The chat knows several places a bare `vlad-boots.png` can be: the folders the message names,
+    the files and folders the chat's own tool calls touched. One call with all of them, instead of
+    one call per place: a long chat asked hundreds of times and filled the backend's threads."""
+    for p in (body.paths or [])[:48]:
+        got = _exact(p)
+        if got:
+            return {"path": got, "index": (body.paths or []).index(p)}
+    if body.under and body.name:
+        got = _under(body.under, body.name)
+        if got:
+            return {"path": got, "index": -1}
+    raise HTTPException(status_code=404, detail="none of them is there")
 
 
 @router.post("/reveal")
@@ -271,3 +353,41 @@ async def upload_image(project_path: str = Form(...), file: UploadFile = File(..
     ext = Path(file.filename or "paste.png").suffix or ".png"
     return _guard(workspace.save_upload, project_path, data, ext)
 
+
+_THUMB_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+
+
+def _thumb(rp: Path, w: int) -> Path | None:
+    """A small JPEG of a raster image, made once and kept by path + size + mtime + width.
+
+    The chat shows every picture as a 176 px preview, but /raw sent the whole file: a 1920x1080
+    agent screenshot is 1.8 MB, and a chat with twenty of them made the browser fetch and decode
+    36 MB before the previews appeared. The preview is now ~30 KB. None = serve the original."""
+    if rp.suffix.lower() not in _THUMB_EXT:
+        return None
+    try:
+        import hashlib
+        from ..config import DATA_DIR
+        st = rp.stat()
+        if st.st_size < 96 * 1024:
+            return None                      # already small: the original is the cheapest answer
+        key = hashlib.sha1(f"{rp}|{st.st_size}|{st.st_mtime_ns}|{w}".encode("utf-8", "ignore")).hexdigest()[:24]
+        out = DATA_DIR / "cache" / "thumbs" / f"{key}.jpg"
+        if out.exists():
+            return out
+        from PIL import Image
+        with Image.open(rp) as im:
+            im.seek(0)
+            im.thumbnail((w, w * 4))
+            if im.mode not in ("RGB", "L"):
+                bg = Image.new("RGB", im.size, (24, 24, 27))
+                rgba = im.convert("RGBA")
+                bg.paste(rgba, mask=rgba.split()[-1])
+                im = bg
+            out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(".tmp")
+            im.save(tmp, "JPEG", quality=82, optimize=True)
+            os.replace(tmp, out)
+        return out
+    except Exception:
+        return None

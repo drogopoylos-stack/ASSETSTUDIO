@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AtSign,
-  Bot,
   Brain,
   Check,
   ChevronDown,
@@ -30,10 +29,14 @@ import { api } from "../api/client";
 import { useStore } from "../store/useStore";
 import { notesToPrompt } from "./diffNotes";
 import { FEED_DETAILS, detailSummary } from "./feedDetail";
-import type { AgentInfo, BoostStatus, RemoteStatus, ScheduledJob, SearchEntry, SlashCommand, WorkspaceRoot } from "../types";
+import { AgentMark } from "./ExplorerAgents";
+import type { AgentInfo, BoostStatus, McpServerRow, RemoteStatus, ScheduledJob, SearchEntry, SlashCommand, WorkspaceRoot } from "../types";
 import { cls, pollWhileVisible } from "./ui";
 import { agentKey, folderAgent, modeFallback, pinnedAgent, readEffort, readPref, writeEffort, writePref } from "./sendPrefs";
 import { VoiceButton, type VoiceState } from "./VoiceButton";
+import { ConnectorSwitches } from "./ConnectorSwitches";
+import { connectorHits, connectorSlug, connectorTitle, loadConnectors, openConnectors, switchConnector, useConnectors } from "./connectors";
+import { sideQuestion, useSide } from "./sideAsk";
 import { CODEX_ACCESS, CodexSettings, CodexSignIn, codexEffortRows, codexModeOf, codexModelRows, refreshCodex, useCodex } from "./CodexPanel";
 
 // Every version we name is pinned by FULL id, never by a bare alias, so a label can't start lying when
@@ -53,7 +56,9 @@ import { CODEX_ACCESS, CodexSettings, CodexSignIn, codexEffortRows, codexModeOf,
 // Fable 5.2 (released 2026-11-09) is in the catalog of CLI 2.1.322: 1M native, June 2026 cutoff,
 // default effort high, $8/$40 per million with cache reads at $0.20 — cheaper than Fable 5.1's
 // $10/$50 and $0.25. Fable 5.1 stays on the list beside it.
-const MODELS: [string, string][] = [["default", "Default"], ["claude-opus-5-5", "Opus 5.5"], ["claude-opus-5", "Opus 5"], ["claude-opus-4-8", "Opus 4.8"], ["opus", "Opus (auto)"], ["claude-fable-5-2", "Fable 5.2"], ["claude-fable-5-1", "Fable 5.1"], ["claude-fable-5", "Fable 5"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
+// Opus 5.6 (released 2026-12-21, CLI 2.1.354): 1M native, 128k output, $4/$20 per million like
+// Opus 5.5, thinking always on, default effort medium. It goes first; Opus 5.5 stays beside it.
+const MODELS: [string, string][] = [["default", "Default"], ["claude-opus-5-6", "Opus 5.6"], ["claude-opus-5-5", "Opus 5.5"], ["claude-opus-5", "Opus 5"], ["claude-opus-4-8", "Opus 4.8"], ["opus", "Opus (auto)"], ["claude-fable-5-2", "Fable 5.2"], ["claude-fable-5-1", "Fable 5.1"], ["claude-fable-5", "Fable 5"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
 const EFFORTS: [string, string][] = [["default", "Default"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "X-High"], ["max", "Max"], ["ultracode", "Ultracode"]];
 const MODES = ["default", "plan", "acceptEdits", "bypassPermissions"];
 // Models where fast mode actually engages. Checked against the CLI: opus-5, opus-5[1m] and
@@ -524,9 +529,20 @@ export function ChatComposer({
     { name: "/codex", desc: "Run this prompt with Codex — Claude stays idle, watch it live", scope: "builtin" },
     { name: "/claude", desc: "Run this prompt with Claude", scope: "builtin" },
     { name: "/btw", desc: "Live side-note — Claude sees it while working, keeps the main task going", scope: "builtin" },
+    { name: "/ask", desc: "Side question — a popup answers from this chat while the agent keeps working", scope: "builtin" },
+    { name: "/mcp", desc: "Connectors: see them and choose which ones this project uses", scope: "builtin" },
     { name: "/steer", desc: "Correct the running Claude or Codex turn at its next step", scope: "builtin" },
   ];
-  const slashHits = [...LOCAL_AGENT_SLASH, ...slash].filter((c) => c.name.slice(1).toLowerCase().startsWith((trigger?.query || "").toLowerCase())).slice(0, 10);
+  const usesConnectors = !!projectId && agentId === "claude";
+  const connectors = useConnectors((s) => s.by[projectId]?.rows);
+  const slashOpen = trigger?.type === "slash";
+  useEffect(() => { if (usesConnectors && slashOpen) void loadConnectors(projectId); }, [projectId, usesConnectors, slashOpen]);
+  type SlashHit = Omit<SlashCommand, "scope"> & { scope: string; connector?: McpServerRow };
+  const slashConnectors: SlashHit[] = slashOpen && usesConnectors
+    ? connectorHits(connectors, trigger!.query).map((r) => ({ name: "/" + connectorSlug(r.name), connector: r, scope: r.on ? "on" : "off",
+        desc: r.on ? `Use ${connectorTitle(r.name)} in this message` : `Turn on ${connectorTitle(r.name)} in this project and use it` })) : [];
+  const slashNamed: SlashHit[] = [...LOCAL_AGENT_SLASH, ...slash].filter((c) => c.name.slice(1).toLowerCase().startsWith((trigger?.query || "").toLowerCase()));
+  const slashHits = [...slashNamed.slice(0, 10), ...slashConnectors];
   const menuOpen = !!trigger && (trigger.type === "file" ? fileHits.length > 0 : slashHits.length > 0);
   const menuItems: { label: string; sub: string; tag?: string }[] = trigger?.type === "file"
     ? fileHits.map((f) => ({ label: f.name, sub: f.rel }))
@@ -536,7 +552,16 @@ export function ChatComposer({
     if (!trigger) return;
     if (trigger.type === "slash") {
       const c = slashHits[idx]; if (!c) return;
-      setMsg(c.name + " ");
+      if (c.name === "/mcp") {
+        setMsg(""); setTrigger(null); openConnectors(projectId, rootName);
+        return;
+      }
+      if (c.connector) {
+        const { name, on } = c.connector, title = connectorTitle(name);
+        setMsg(`Use the ${title} connector: `);
+        if (!on) void switchConnector(projectId, name, true).then((ok) =>
+          ok ? toast(`${title} is on in this project from your next message`, "ok") : toast(`${title} could not be turned on`, "danger"));
+      } else setMsg(c.name + " ");
     } else {
       const f = fileHits[idx]; if (!f) return;
       const before = msg.slice(0, trigger.start);
@@ -752,6 +777,9 @@ export function ChatComposer({
       if ((r as any).respawn_reason === "settings") {
         toast("Setting changed mid-conversation — this answer re-sent the whole context as a cache miss, which bills like a fresh start. Change model / effort / mode between turns, not during one.", "warn");
       }
+      if ((r as any).settings_waiting?.includes("connectors")) {
+        toast("The connector change waits: this chat or its background agents still work. It starts with a later message, or now in a new conversation.", "info");
+      }
       if (steer || (r as any).steer_mode) {
         if ((r as any).steer_live) dropInflight(useFeed, payload);
         toast((r as any).steer_mode === "live"
@@ -787,6 +815,7 @@ export function ChatComposer({
   }
   function send(steer = false) {
     let text = msg.trim();
+    if (/^\/(mcp|connectors)$/i.test(text)) { snapshot(msg, true); setMsg(""); setTrigger(null); openConnectors(projectId, rootName); return; }
     // "/codex …" or "/claude …" runs THIS prompt on that agent (one-shot). For /codex, Claude
     // stays idle — Codex does the work and you watch it stream live in the feed below.
     let ov: { agent: string; model: string; effort: string; mode: string } | undefined;
@@ -822,6 +851,20 @@ export function ChatComposer({
       }
       toast(`${effAgent} isn't ready — set it up in the agent menu first`, "warn");
       setAgentMenu(true);
+      return;
+    }
+    // /ask: a question on the side, in its own popup. It is not a message, so nothing is sent to
+    // the agent, the turn goes on, and attachments stay for the next real message.
+    const side = sideQuestion(text);
+    if (side !== null) {
+      const cfg = ov ?? { agent: agentId, model, effort, mode };
+      const chat = { projectId, agent: cfg.agent, agentName: agents.find((a) => a.id === cfg.agent)?.name || cfg.agent,
+        rootName: rootName || "", path: rootPath || "", model: cfg.model, effort: cfg.effort, mode: cfg.mode,
+        session: ov ? "" : session, fresh: newSession };
+      snapshot(msg, true);
+      setMsg(""); setTrigger(null);
+      if (side) useSide.getState().ask(chat, side, ta.current);
+      else useSide.getState().reopen(chat, ta.current).then((ok) => { if (!ok) toast("Usage: /ask <your question>", "info"); });
       return;
     }
     // /clear: start a fresh conversation instead of round-tripping the command.
@@ -869,7 +912,7 @@ export function ChatComposer({
     if (!projectId) { setLiveSession(false); return; }
     let alive = true;
     const tick = () => api.liveStatus()
-      .then((r) => { if (alive) setLiveSession(feedId in (r.statuses || {}) && (agentId !== "claude" || r.agents?.[projectId] === "claude")); })
+      .then((r) => { if (alive) setLiveSession(!!r.statuses?.[feedId] && (agentId !== "claude" || r.agents?.[projectId] === "claude")); })
       .catch(() => {});
     const stop = pollWhileVisible(tick, 5000);
     return () => { alive = false; stop(); };
@@ -1130,6 +1173,11 @@ export function ChatComposer({
     ? "inline-flex items-center justify-center h-[34px] w-8 rounded-lg border border-line bg-panel2 hover:bg-line text-muted shrink-0"
     : "btn !px-2 shrink-0";
   const sendBtn = compact ? "h-[34px] px-3 rounded-lg shrink-0" : "btn-primary !px-3 shrink-0";
+  // The four session buttons sit in a small 2x2 block, so the text box keeps the width.
+  const btnSmall = "inline-flex items-center justify-center h-[23px] w-9 rounded-md border border-line bg-panel2 hover:bg-line text-muted shrink-0";
+  // One button for both: it stops a running turn, and becomes Send again as soon as you type.
+  const draft = !!msg.trim() || images.length > 0 || files.length > 0;
+  const stopMode = (sending || liveSession) && !draft;
 
   // The line under the box while dictation is doing something. Setup reports itself here too,
   // because the first click both sets voice up AND starts listening (see VoiceButton).
@@ -1219,6 +1267,7 @@ export function ChatComposer({
                 {blockedModel(model)!.reason} The Studio found that out from the last turn and will
                 try again by itself once a day.
               </p>)}</div>
+          {agentId !== "codex" && projectId && <ConnectorSwitches projectId={projectId} name={rootName} />}
           {/* Look — per project, because a workspace is where you read the conversation. It paints
               this pane only: the nav, the status bar and every other project stay as they are.
               When the whole studio is already in the console look there is nothing to switch on,
@@ -1382,7 +1431,7 @@ export function ChatComposer({
             <button className="w-full flex items-center gap-2 rounded-md border border-line bg-panel2/40 px-2 py-1.5 hover:bg-panel2"
               onClick={toggleFastMode}
               title={"Fast mode runs Claude Opus with faster output — it does NOT swap to a smaller model.\n"
-                + "Applies to: Opus 5.5, Opus 5, Opus 5 [1m], Opus 4.8.\n"
+                + "Applies to: Opus 5.6, Opus 5.5, Opus 5, Opus 5 [1m], Opus 4.8.\n"
                 + "Fable, Sonnet and Haiku ignore it (verified against the CLI)."}>
               <Zap size={14} className={cls("shrink-0", fastMode ? "text-brand" : "text-muted/60")} />
               <span className="text-left min-w-0">
@@ -1758,19 +1807,25 @@ export function ChatComposer({
       )}
 
       <div className="composer-row flex items-end gap-1.5">
+        <div className="grid grid-cols-2 gap-[3px] shrink-0 self-end">
         {/* agent picker button */}
-        <button className={cls(btn, "relative")} title={`Agent: ${agent?.name || agentId}${companions.filter((c) => c !== agentId).length ? ` + ${companions.filter((c) => c !== agentId).join(", ")} (co-run)` : ""}`} onClick={() => { setAgentMenu((v) => !v); setCfg(false); }}>
-          <Bot size={15} />
-          <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-panel" style={{ background: agent?.color || "#888" }} />
+        <button className={cls(btnSmall, "relative")} title={`Agent: ${agent?.name || agentId}${companions.filter((c) => c !== agentId).length ? ` + ${companions.filter((c) => c !== agentId).join(", ")} (co-run)` : ""}`} onClick={() => { setAgentMenu((v) => !v); setCfg(false); }}>
+          <AgentMark id={agentId} color={agent?.color} size={14} />
           {companions.filter((c) => c !== agentId).length > 0 && <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-accent text-[9px] text-white flex items-center justify-center font-semibold">+{companions.filter((c) => c !== agentId).length}</span>}
         </button>
         {/* (the Claude|Codex quick-switch lived here — removed: the agent button above already
             picks the agent, and it cost the input ~90px of width for a duplicate control) */}
+        {/* settings */}
+        <button className={cls(btnSmall, "relative")}
+          title={`${model}${agentId === "claude" ? ` · ${effort} · ${mode || modeFallback(agentId)}` : ""}`}
+          onClick={() => { setCfg((v) => !v); setAgentMenu(false); }}>
+          <SlidersHorizontal size={14} />
+        </button>
         {/* REMOTE — beside BOOST, because it is the other switch you flip for a whole session:
             this one lets you walk away from the PC and keep working from the phone. Every engine,
             one channel, and a reply that goes back to the agent that wrote to you. */}
         <button
-          className={cls(btn, "relative gap-1", remote
+          className={cls(btnSmall, "relative", remote
             ? "!text-brand !border-brand/60 !bg-brand/10"
             : "opacity-65 hover:opacity-100")}
           disabled={remoteBusy}
@@ -1789,8 +1844,7 @@ export function ChatComposer({
               : "REMOTE off. On: your phone gets each finished turn and its pictures over Discord, and "
                 + "your reply goes to the agent that sent it — Claude or Codex, whichever one wrote."}
           onClick={toggleRemote}>
-          <Smartphone size={15} className={cls(remoteBusy && "animate-pulse")} />
-          {!compact && <span className="text-[10px] font-semibold tracking-wider">REMOTE</span>}
+          <Smartphone size={14} className={cls(remoteBusy && "animate-pulse")} />
           {remote && (remoteSt?.watching || 0) > 0 && (
             <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand text-[9px] text-white flex items-center justify-center font-semibold">
               {remoteSt?.watching}
@@ -1801,7 +1855,7 @@ export function ChatComposer({
             the one control you flip for a whole session and the number it carries is the point.
             It reports what this PC has ACTUALLY removed so far, never a promise. */}
         <button
-          className={cls(btn, "relative gap-1", boost
+          className={cls(btnSmall, "relative", boost
             ? "!text-warn !border-warn/60 !bg-warn/10"
             : "opacity-65 hover:opacity-100")}
           disabled={boostBusy}
@@ -1821,15 +1875,9 @@ export function ChatComposer({
               + "asks the agent to work that way, and the two switches that are free to move are "
               + "applied — the same answer for fewer credits."}
           onClick={toggleBoost}>
-          <Zap size={15} className={cls(boostBusy && "animate-pulse")} />
-          {!compact && <span className="text-[10px] font-semibold tracking-wider">BOOST</span>}
+          <Zap size={14} className={cls(boostBusy && "animate-pulse")} />
         </button>
-        {/* settings */}
-        <button className={cls(btn, "relative")}
-          title={`${model}${agentId === "claude" ? ` · ${effort} · ${mode || modeFallback(agentId)}` : ""}`}
-          onClick={() => { setCfg((v) => !v); setAgentMenu(false); }}>
-          <SlidersHorizontal size={15} />
-        </button>
+        </div>
         {/* the CLI draws a "> " inside the prompt box; the wrapper only positions that glyph —
             the textarea keeps its own auto-grow height, so nothing about typing changes */}
         <div className="composer-field relative flex-1 min-w-0 flex">
@@ -1859,12 +1907,6 @@ export function ChatComposer({
           <input type="file" accept="image/*" multiple className="hidden"
             onChange={(e) => { Array.from(e.target.files || []).forEach((f) => uploadBlob(f, f.name)); e.currentTarget.value = ""; }} />
         </label>
-        {(sending || liveSession) && (
-          <button className={cls(btn, "text-danger border border-danger/40 bg-danger/10")}
-            onClick={stop}
-            title={sending ? "Stop the current turn"
-                           : "Stop the session running in this workspace"}><Square size={15} /></button>
-        )}
         {/* schedule this prompt to send later */}
         {(agentId === "claude" || agentId === "codex") && (
           <button className={cls(btn, "!w-auto !px-2 gap-1 !text-accent border border-accent/40 bg-accent/10")}
@@ -1879,8 +1921,15 @@ export function ChatComposer({
           <Clock size={15} />
           {pendingCount > 0 && <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand text-[9px] text-white flex items-center justify-center font-semibold">{pendingCount}</span>}
         </button>
-        <button className={cls(sendBtn, "composer-send")} onClick={() => send()} disabled={!msg.trim() && images.length === 0 && files.length === 0}
-          title={!agentAvail ? `Install ${agent?.name} first` : sending ? (agentId === "codex" ? "Send into the running turn (or queue if unavailable)" : "Queue for the next turn; use Steer to correct the running turn") : "Send"}><Send size={15} /></button>
+        {stopMode ? (
+          <button className={cls(sendBtn, "composer-send !bg-danger hover:!bg-danger/85 !border-danger text-white")}
+            onClick={stop}
+            title={sending ? "Stop the current turn (type something and this becomes Send again)"
+                           : "Stop the session running in this workspace"}><Square size={15} className="fill-current" /></button>
+        ) : (
+          <button className={cls(sendBtn, "composer-send")} onClick={() => send()} disabled={!msg.trim() && images.length === 0 && files.length === 0}
+            title={!agentAvail ? `Install ${agent?.name} first` : sending ? (agentId === "codex" ? "Send into the running turn (or queue if unavailable)" : "Queue for the next turn; use Steer to correct the running turn") : "Send"}><Send size={15} /></button>
+        )}
       </div>
 
       {/* Dictation reports itself here, under the box: you speak without watching the screen, so

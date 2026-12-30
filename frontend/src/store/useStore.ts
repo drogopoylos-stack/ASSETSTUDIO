@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { SystemStats, WSEvent } from "../types";
+import type { LiveWork, SystemStats, WSEvent } from "../types";
 import {
   applySkin, applyTheme, getStoredProjectCli, getStoredSkin, getStoredTheme,
   SkinId, storeProjectCli, ThemeId,
@@ -12,6 +12,7 @@ export type TabId =
   | "workspace"
   | "workflows"
   | "plans"
+  | "team"
   | "settings";
 
 export interface Toast {
@@ -72,6 +73,11 @@ interface AppState {
   clearFileTarget: () => void;
   openInWorkspace: (path: string) => void;
   clearWorkspaceTarget: () => void;
+  // a subagent picked outside the Workspace (the bottom bar's list) → the Workspace opens it in a
+  // pane of its own, live. By project id, because that is what the list knows.
+  agentTarget: { projectId: string; agentId: string; nonce: number } | null;
+  openAgentInWorkspace: (projectId: string, agentId: string) => void;
+  clearAgentTarget: () => void;
 
   // cross-pane signal: jump the Claude feed to a specific prompt (Prompt History → feed)
   feedJump: { id: string; key: string; nonce: number } | null;
@@ -124,6 +130,7 @@ interface AppState {
   // live Claude-session state pushed over WS per project (SessionFeed renders from this
   // the instant it arrives; `at` lets consumers detect a stale/broken push and fall back)
   ccLive: Record<string, { state: any; at: number }>;
+  liveWork: { work: Record<string, LiveWork>; requestedAt: number; receivedAt: number };
 
   toasts: Toast[];
   toast: (message: string, kind?: Toast["kind"]) => void;
@@ -176,7 +183,7 @@ let toastSeq = 1;
 let noteSeq = 1;
 
 const TAB_SLUGS: TabId[] = [
-  "dashboard", "mission", "workspace", "workflows", "plans", "settings",
+  "dashboard", "mission", "workspace", "workflows", "team", "plans", "settings",
 ];
 // Last known plugin state, so a reload paints the right tabs immediately instead of
 // showing a disabled tab until the fetch lands.
@@ -212,6 +219,13 @@ export const useStore = create<AppState>((set, get) => ({
     get().setTab("workspace");
   },
   clearWorkspaceTarget: () => set({ workspaceTarget: null }),
+
+  agentTarget: null,
+  openAgentInWorkspace: (projectId, agentId) => {
+    set({ agentTarget: { projectId, agentId, nonce: Date.now() } });
+    get().setTab("workspace");
+  },
+  clearAgentTarget: () => set({ agentTarget: null }),
 
   fileTarget: null,
   openFileInWorkspace: (path, projectId) => {
@@ -332,6 +346,7 @@ export const useStore = create<AppState>((set, get) => ({
 
   stats: null,
   ccLive: {},
+  liveWork: { work: {}, requestedAt: 0, receivedAt: 0 },
 
   toasts: [],
   toast: (message, kind = "info") => {

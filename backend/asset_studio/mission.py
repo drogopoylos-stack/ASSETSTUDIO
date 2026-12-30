@@ -30,6 +30,7 @@ from pydantic import BaseModel
 
 from . import fsutil
 from . import perf
+from . import delegation
 from . import engines
 from .coalesce import coalesced
 from .config import DATA_DIR, settings
@@ -1077,7 +1078,7 @@ def _broad_dirs() -> set[Path]:
     return {d.resolve() for d in dirs}
 
 
-def _scan_ports(projects: list[CCProject], self_port: int = 8778) -> list[CCPort]:
+def _scan_ports(projects: list[CCProject], self_port: int = 8780) -> list[CCPort]:
     try:
         import psutil
     except Exception:
@@ -2503,7 +2504,6 @@ _BUILTIN_SLASH = [
     ("/clear", "Clear the conversation history"),
     ("/compact", "Summarize & compact the context now"),
     ("/model", "Switch the model"),
-    ("/gamemodel", "Studio Engine art tools for this request: say 2d or 3d (e.g. /gamemodel 3d a short sword)"),
     ("/config", "Open settings"),
     ("/cost", "Show token cost for this session"),
     ("/context", "Show context-window usage"),
@@ -3163,17 +3163,22 @@ def project_subagents(project_id: str, session: str = "", with_files: bool = Fal
     transcript layout and nothing else.
     """
     if engines.native(project_id):
-        return engines.native(project_id).subagents(project_id)
+        return delegation.merge(project_id, engines.native(project_id).subagents(project_id), session)
     from . import cli_agents, subagents
     data = subagents.list_for(project_id, session=session, with_files=with_files)
     # And the third kind: another model's CLI, launched by the agent from the shell. The /studio
     # skill draws every panel that way, so without this the panel stays empty for the whole of a
     # comic — the longest-running delegation the Studio has.
-    return cli_agents.merge(project_id, data, session=session)
+    return delegation.merge(project_id, cli_agents.merge(project_id, data, session=session), session)
 
 
 def project_subagent(project_id: str, agent_id: str, limit: int = 400) -> dict:
     """One agent in full: its own timeline, and what it read, ran and changed."""
+    # A task this conversation gave to another agent has no transcript of its own; its timeline is
+    # kept with the task. `None` means the id is not one of those, and the engine's own reader answers.
+    own = delegation.detail(project_id, agent_id)
+    if own is not None:
+        return own
     from . import cli_agents
     own = cli_agents.detail(project_id, agent_id, limit=limit)
     if own is not None:
@@ -3271,13 +3276,13 @@ def project_feed(project_id: str, limit: int = 150, session: str = "", kinds: st
         if typ == "user":
             uid = o.get("uuid") or ""   # lets the UI rewind the conversation to this message
             if isinstance(c, str) and c.strip():
-                events.append({"kind": "user", "ts": ts, "text": _clean(c), "id": uid})
+                events.append({"kind": "user", "ts": ts, "text": _clean(delegation.without_hint(c)), "id": uid})
             elif isinstance(c, list):
                 for b in c:
                     if not isinstance(b, dict):
                         continue
                     if b.get("type") == "text" and (b.get("text") or "").strip():
-                        events.append({"kind": "user", "ts": ts, "text": _clean_md(b["text"]), "id": uid})
+                        events.append({"kind": "user", "ts": ts, "text": _clean_md(delegation.without_hint(b["text"])), "id": uid})
                     elif b.get("type") == "tool_result":
                         # A subagent's result belongs on the card that announced it, not in a
                         # wall of text under it — the raw result is the same paragraph again.
@@ -3361,12 +3366,22 @@ def project_feed(project_id: str, limit: int = 150, session: str = "", kinds: st
             pass
 
     _stamp(_prev[0], _prev[1])              # the last entry has no next pass to stamp it
+    try:
+        from . import gpt_images
+        # Each finished GPT picture goes where it was drawn, between the rows around it.
+        for row in gpt_images.events(project_id, entries):
+            i = len(events)
+            while i and float(events[i - 1].get("at") or 0) > row["at"]:
+                i -= 1
+            events.insert(i, row)
+    except Exception:
+        pass
     awaiting = _awaiting_input(entries)
     try:
         from . import cc_session
         last_ag = cc_session.last_agent(project_id)
         agent_log = cc_session.log_tail(project_id) if (last_ag and last_ag != "claude") else ""
-        companions = cc_session.companion_state(project_id)
+        companions = {**cc_session.companion_state(project_id), **delegation.state(project_id, newest.stem)}
     except Exception:
         last_ag, agent_log, companions = "", "", {}
     # A /btw written but not yet consumed by the hook. Surfacing it makes the note visible the

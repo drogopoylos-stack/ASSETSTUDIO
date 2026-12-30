@@ -12,7 +12,7 @@ const http = require("http");
 const os = require("os");
 const fs = require("fs");
 
-const BACKEND_PORT = process.env.ASSET_STUDIO_PORT || 8778;
+const BACKEND_PORT = process.env.ASSET_STUDIO_PORT || 8780;
 const BACKEND_ORIGIN = `http://127.0.0.1:${BACKEND_PORT}`;
 const DEV_URL = process.env.ELECTRON_START_URL;
 const ICON_PNG = path.join(__dirname, "icon.png");
@@ -76,7 +76,7 @@ function ping(url) {
 //
 // On Windows `.venv/Scripts/python.exe` is a virtualenv REDIRECTOR. It launches the real
 // interpreter as a child and lives on as its parent. We spawn the redirector, so `backendProc`
-// holds the STUB's pid, and the process that owns port 8778 is one level down. Killing the stub
+// holds the STUB's pid, and the process that owns port 8780 is one level down. Killing the stub
 // left the real backend running: /api/health still answered — the survivor answered it — so
 // ensureBackend() concluded "already up" and started nothing. Restart was a no-op that reported
 // success, and the old code kept serving. /api/health now names the pid that is really serving.
@@ -221,7 +221,7 @@ function startWatchdog() {
         + `killing backend (stub ${backendProc ? backendProc.pid : 0}, serving pid ${backendPid})`);
       downSince = 0;
       // killBackend, not backendProc.kill(): the child we hold is the virtualenv STUB, and killing
-      // only the stub left a hung interpreter holding port 8778, so the respawn could not bind.
+      // only the stub left a hung interpreter holding port 8780, so the respawn could not bind.
       killBackend();
       spawnBackend();
       reloadWhenHealthy();
@@ -384,7 +384,7 @@ function showWindow() {
 // The in-app "Restart backend" button. It used to POST to the backend, which re-exec'd ITSELF —
 // and that fought this supervisor: the real process ending made the virtualenv stub exit, the
 // exit handler respawned a backend with `restarting` false, and the 6s health watchdog could add
-// a third. Several processes then raced for port 8778 and the card sat on its spinner. Going
+// a third. Several processes then raced for port 8780 and the card sat on its spinner. Going
 // through here instead sets `restarting`, which silences both recovery paths for the duration.
 ipcMain.handle("studio:restart-backend", async () => {
   try {

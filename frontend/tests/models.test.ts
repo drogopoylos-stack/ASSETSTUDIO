@@ -15,6 +15,12 @@ function eq(name: string, got: unknown, want: unknown) {
 const section = (t: string) => console.log("\n" + t);
 
 section("the Opus family, newest first");
+eq("Opus 5.6", friendlyModel("claude-opus-5-6"), "Opus 5.6");
+eq("Opus 5.6 with the 1M suffix", friendlyModel("claude-opus-5-6[1m]"), "Opus 5.6");
+eq("Opus 5.6 with a date", friendlyModel("claude-opus-5-6-20261221"), "Opus 5.6");
+eq("Opus 5.6 on Bedrock", friendlyModel("us.anthropic.claude-opus-5-6"), "Opus 5.6");
+eq("Opus 5.6 written with a dot", friendlyModel("claude-opus-5.6"), "Opus 5.6");
+eq("Sonnet 5.6", friendlyModel("claude-sonnet-5-6"), "Sonnet 5.6");
 eq("Opus 5.5", friendlyModel("claude-opus-5-5"), "Opus 5.5");
 eq("Opus 5.5 with the 1M suffix", friendlyModel("claude-opus-5-5[1m]"), "Opus 5.5");
 eq("Opus 5.5 with a date", friendlyModel("claude-opus-5-5-20260601"), "Opus 5.5");
@@ -34,7 +40,8 @@ eq("Sonnet 5.5 written with a dot", friendlyModel("claude-sonnet-5.5"), "Sonnet 
 eq("Sonnet 5", friendlyModel("claude-sonnet-5"), "Sonnet 5");
 eq("Sonnet 4.6", friendlyModel("claude-sonnet-4-6"), "Sonnet 4.6");
 eq("the Sonnet alias", friendlyModel("sonnet"), "Sonnet");
-eq("Haiku", friendlyModel("claude-haiku-4-5-20251001"), "Haiku");
+eq("Haiku 4.5", friendlyModel("claude-haiku-4-5-20251001"), "Haiku 4.5");
+eq("the Haiku alias", friendlyModel("haiku"), "Haiku");
 eq("Fable 5.2", friendlyModel("claude-fable-5-2"), "Fable 5.2");
 eq("Mythos 5.2", friendlyModel("claude-mythos-5-2"), "Mythos 5.2");
 eq("Fable 5.1", friendlyModel("claude-fable-5-1"), "Fable 5.1");

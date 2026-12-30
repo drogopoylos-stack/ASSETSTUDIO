@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import FRONTEND_DIST, settings
 from .events import bus
+from .origin_guard import LOCAL_ORIGIN, OriginGuard
 from .models import ProgressEvent, WSEventType
 from .routers import auth as auth_router
 from .routers import mission, system
@@ -35,6 +36,10 @@ from .routers import web as web_router
 from .routers import workflows as workflows_router
 from .routers import workspace as workspace_router
 from .routers import worktrees as worktrees_router
+from .routers import delegate as delegate_router
+from .routers import mcp as mcp_router
+from .routers import phone as phone_router
+from .routers import together as together_router
 from .routers import ws
 from .system_stats import collect
 
@@ -42,16 +47,18 @@ app = FastAPI(title="Asset Studio Light", version=__version__)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # local-first single-user; Electron + Vite dev server
+    allow_origin_regex=LOCAL_ORIGIN,      # games and tools on other ports of this PC; see origin_guard.py
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(OriginGuard)           # outside CORS: a foreign page is refused, not only unread
 
 for r in (system.router, settings_router.router, mission.router, skills_router.router,
           uploads_router.router, workspace_router.router, workflows_router.router,
           auth_router.router, voice_router.router, plans_router.router, terminal_router.router,
           worktrees_router.router, git_router.router, web_router.router, codex_router.router,
-          local_servers_router.router, ws.router):
+          local_servers_router.router, mcp_router.router, phone_router.router, together_router.router,
+          delegate_router.router, ws.router):
     app.include_router(r)
 
 
@@ -100,8 +107,9 @@ async def _log_slow(request, call_next):
     t0 = time.perf_counter()
     response = await call_next(request)
     dt = time.perf_counter() - t0
-    if dt > 1.0:
-        print(f"[slow] {dt:6.2f}s  {request.method} {request.url.path}"
+    # /api/delegate waits up to 50 s on purpose, and its query holds the chat's token.
+    if dt > 1.0 and request.url.path != "/api/delegate":
+        print(f"[slow] {time.strftime('%m-%d %H:%M:%S')} {dt:6.2f}s  {request.method} {request.url.path}"
               f"{('?' + request.url.query) if request.url.query else ''}")
     return response
 
@@ -116,7 +124,7 @@ async def health():
     # `pid` IS LOad-BEARING, not diagnostics. On Windows `.venv/Scripts/python.exe` is a
     # virtualenv REDIRECTOR: it launches the real interpreter as a child and stays alive as a
     # parent. The desktop launcher spawns the redirector, so the pid it holds is the stub's —
-    # and killing that leaves the real backend running, still holding port 8778. A restart then
+    # and killing that leaves the real backend running, still holding port 8780. A restart then
     # looked successful (health answered, because the survivor answered it) while changing
     # nothing at all. The supervisor reads this to kill the process that is really serving.
     return {"ok": True, "version": __version__, "edition": "light", "pid": os.getpid()}
@@ -282,6 +290,12 @@ async def _startup():
         _cc.start_btw_sweeper()
     except Exception:
         pass
+    # Count once which project uses which connector (mcp_switches.py). Starts a thread.
+    try:
+        from . import mcp_switches
+        mcp_switches.start()
+    except Exception:
+        pass
     # REMOTE: if the switch was left on, the phone keeps getting the turns and the replies keep
     # reaching the right agent across a restart of the backend. Primary backend only - two
     # watchers on one channel would send everything twice (see the SECONDARY return above).
@@ -295,6 +309,17 @@ async def _startup():
     try:
         from . import skill_sync
         skill_sync.start_background()
+    except Exception:
+        pass
+    # The shared list with another person's Studio, and the phone's own small server when the user
+    # switched it on (it binds in its own thread).
+    try:
+        from . import phone, phone_away, together
+        together.start()
+        if settings.get("phone_access"):
+            phone.start()
+            if phone_away.kind():
+                phone_away.on(phone_away.kind())
     except Exception:
         pass
     app.state._stats_task = asyncio.create_task(_stats_broadcaster())
@@ -314,6 +339,19 @@ async def _shutdown():
         # this process's own Codex app-server (a secondary backend has its own, not the primary's)
         from . import codex_app
         codex_app.shutdown()
+    except Exception:
+        pass
+    try:
+        # off the loop: both wait a moment for a thread or a program to end
+        from . import phone, phone_away, together
+        together.stop()
+        await asyncio.to_thread(phone.stop)
+        await asyncio.to_thread(phone_away.pause)
+    except Exception:
+        pass
+    try:
+        from . import delegation
+        delegation.shutdown()
     except Exception:
         pass
     if SECONDARY:
@@ -406,7 +444,7 @@ def main():
 
     # env overrides let the desktop launcher flip LAN access on/off without editing settings
     host = os.environ.get("ASSET_STUDIO_HOST") or settings.get("host", "127.0.0.1")
-    port = int(os.environ.get("ASSET_STUDIO_PORT") or settings.get("port", 8778))
+    port = int(os.environ.get("ASSET_STUDIO_PORT") or settings.get("port", 8780))
     _wait_for_port(host, port)
 
     # A SECOND BACKEND MUST NOT TRY, AND MUST NOT DO ANYTHING ON ITS WAY OUT.

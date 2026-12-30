@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { MoreHorizontal, Sparkles } from "lucide-react";
 import { TabId, useStore } from "../store/useStore";
 import { cls } from "./ui";
+import { CommandProgress } from "./CommandProgress";
+import { freshOf, useTeam } from "./together";
 
 // The plan-usage meter that used to sit here has moved into UsageLimitsBar, on the left, beside
 // the 5h and weekly bars it belongs with.
@@ -18,16 +20,18 @@ const ALL_TABS: { id: TabId; label: string; short?: string }[] = [
   { id: "mission", label: "Mission Control", short: "Control" },
   { id: "workspace", label: "Workspace" },
   { id: "workflows", label: "Workflows" },
+  { id: "team", label: "Team" },
   { id: "plans", label: "Plans" },
   { id: "settings", label: "Settings" },
 ];
 
-export default function TopNav() {
+export default function TopNav({ showProgress }: { showProgress: boolean }) {
   const { tab, setTab, missionFont, setMissionFont, wsFont, setWsFont } = useStore();
   const enabledTabs = useStore((s) => s.enabledTabs);
   // Settings → Plugins decides what's here. Before the list has loaded (null) show
   // everything, so the bar never flashes half-empty on launch.
   const TABS = enabledTabs ? ALL_TABS.filter((t) => enabledTabs.includes(t.id)) : ALL_TABS;
+  const teamNews = useTeam((s) => freshOf(s.state));
   // feed text-size stepper: shows on Mission Control + Workspace; each has its own size
   const showFont = tab === "mission" || tab === "workspace";
   const fontVal = tab === "workspace" ? wsFont : missionFont;
@@ -49,7 +53,8 @@ export default function TopNav() {
   }, []);
 
   return (
-    <div className="h-11 shrink-0 border-b border-line bg-panel flex items-center px-2 gap-1">
+    <div className="shrink-0 border-b border-line bg-panel">
+      <div className="h-11 flex items-center px-2 gap-1">
       <Sparkles size={18} className="text-brand shrink-0 mx-1" />
 
       <div ref={scrollRef} className="flex items-center gap-1 overflow-x-auto flex-1 no-scrollbar">
@@ -59,6 +64,9 @@ export default function TopNav() {
             <button key={t.id} className={cls("tab inline-flex items-center gap-1", active && "tab-active")}
               onClick={() => setTab(t.id)} title={t.label}>
               {t.short || t.label}
+              {t.id === "team" && teamNews > 0 && (
+                <span className="text-[10px] bg-brand-600 text-white rounded-full px-1.5" title="New tasks for you">{teamNews}</span>
+              )}
             </button>
           );
         })}
@@ -80,6 +88,9 @@ export default function TopNav() {
                       tab === t.id && "bg-panel2 text-text")}
                     onClick={() => { setTab(t.id); setMoreOpen(false); }}>
                     {t.label}
+                    {t.id === "team" && teamNews > 0 && (
+                      <span className="ml-auto text-[10px] bg-brand-600 text-white rounded-full px-1.5" title="New tasks for you">{teamNews}</span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -102,6 +113,8 @@ export default function TopNav() {
         </div>
       )}
 
+      {showProgress && <CommandProgress className="ml-1 text-xs" />}
+      </div>
     </div>
   );
 }

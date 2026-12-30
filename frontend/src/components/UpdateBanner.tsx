@@ -143,8 +143,10 @@ export default function UpdateBanner() {
     //
     // The check lives here, not only in the endpoint, because the desktop path goes through the
     // launcher and never touches /api/system/restart.
-    const stranded = ver?.busy?.stranded || [];
-    const bare = ver?.busy?.unkeepered || [];
+    const current = confirmed ? ver : await api.sysVersion().catch(() => ver);
+    if (current) setVer(current);
+    const stranded = current?.busy?.stranded || [];
+    const bare = current?.busy?.unkeepered || [];
     if ((stranded.length || bare.length) && !confirmed) { setAsking(true); return; }
     setAsking(false);
     setErr("");
@@ -259,13 +261,12 @@ export default function UpdateBanner() {
               </>)}
               {stranded.length === 0 && unkeepered.length > 0 && (
                 <div className="text-warn">
-                  {unkeepered.length} chat session{unkeepered.length > 1 ? "s" : ""} would end
-                  (nothing is in flight in {unkeepered.length > 1 ? "them" : "it"}).
+                  {unkeepered.length} chat session{unkeepered.length > 1 ? "s" : ""} may be interrupted.
                 </div>
               )}
               <div className="text-muted/80">
                 {unkeepered.length > 0
-                  ? "These sessions were started before the fix, so this backend still holds their input pipe and they end with it. The next message starts them again — and every session after this restart survives the one after that."
+                  ? "Wait for unprotected chats to finish. Restarting now can interrupt their work."
                   : "Wait for them, or restart anyway."}
               </div>
             </div>

@@ -8,7 +8,10 @@ It does not contain the catalog, the image / video / 3D generators, ComfyUI, the
 Studio Engine or other AI providers. Those are in the full Asset Studio.
 
 It installs beside the full Asset Studio. It has its own folder, its own data and its
-own port (8778).
+own port (8780).
+
+Versions before 2026.12.30 used port 8778, which is also the PHONE port of the full Asset
+Studio. An update moves Light to 8780, and your settings and chats stay.
 
 
 YOU NEED
@@ -59,14 +62,32 @@ Do not put the zip file in the public GitHub repository.
 CLAUDE CALLS GPT, GPT CALLS CLAUDE
 ----------------------------------
   * In a Claude chat, ask: "Ask GPT to review this change."
-    Claude runs  codex exec  in a read-only sandbox and reports the answer.
-  * In a Codex chat, ask: "Ask Claude to review this change."
-    Codex runs  claude -p  and reports the answer.
-  * Both calls use your own accounts, and each call uses tokens.
-  * To stop Claude from calling GPT, open Settings -> Plugins and switch off the
-    agent bridge.
-  * Codex can need your approval to run  claude -p , because it starts a program
-    that uses the network. Approve it in the chat.
+    In a Codex chat, ask: "Ask Claude to review this change."
+    The task shows as a card in the chat. The answer returns to the agent that asked.
+  * You can name the model and the effort: "Ask Opus 5.6 high to check this."
+  * With a second Claude account (Settings -> Models): "Send this to account 2."
+  * The other agent can change files only if the chat itself can. It gets a shell, or no
+    time limit, only when you ask for it. You can stop it on its card.
+  * Each task uses your own accounts and uses tokens.
+  * To stop this, open Settings -> Plugins and switch off "Tasks for other agents".
+    The older agent bridge ( codex exec  and  claude -p ) is used only while that is off.
+    It has its own switch.
+
+
+MORE IN THE CHAT
+----------------
+  * /ask  - one question on the side, while the agent works.
+  * /mcp  - which connectors (MCP servers) this project uses.
+  * "Send an Opus 5.6 agent at xhigh" - a subagent on exactly that model and effort.
+
+
+PHONE AND TEAM (both are off)
+-----------------------------
+  * Phone: Settings -> Phone. Your phone reads and answers the chats. It has its own port
+    (8779), and it must be connected with a code first.
+  * Team: Settings -> Plugins -> Team. Share a board and tasks with a person on another PC.
+    It uses the phone's server, so switch on phone access too.
+  * The main port (8780) has no password and answers this PC only.
 
 
 LOGS AND REPAIR

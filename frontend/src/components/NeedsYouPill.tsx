@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, MessageCircleQuestion } from "lucide-react";
 import { api } from "../api/client";
 import { useStore } from "../store/useStore";
-import { worthShowing } from "./attention";
+import { readSeen, SEEN_EVENT, unseen, worthShowing } from "./attention";
 import { cls, pollWhileVisible, timeAgo } from "./ui";
 
 // WHO NEEDS YOU — in the bottom bar, beside the CPU and the browser, and gone when there is
@@ -53,12 +53,22 @@ export function NeedsYouPill({ compact }: { compact?: boolean }) {
     }, off ? OFF_POLL_MS : POLL_MS);
   }, [gone, off]);
 
-  const rows = data?.rows || [];
+  // A conversation you have opened since it asked is not waiting on you any more: the feed stamps
+  // the folders it reads, and a stamp lands here at once rather than on the next poll.
+  const [, setSeenTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setSeenTick((t) => t + 1);
+    window.addEventListener(SEEN_EVENT, bump);
+    return () => window.removeEventListener(SEEN_EVENT, bump);
+  }, []);
+
+  const rows = unseen(data?.rows || [], data?.at || 0, readSeen());
   if (gone || off || !worthShowing(rows)) return null;
 
   const blocked = rows.filter((r) => r.state === "blocked");
   const working = rows.filter((r) => r.state === "working");
-  const c = data?.counts || { blocked: 0, working: 0, idle: 0, agents: 0 };
+  const raw = data?.counts || { blocked: 0, working: 0, idle: 0, agents: 0 };
+  const c = { ...raw, idle: raw.idle + rows.filter((r) => r.state === "idle").length };
   const n = blocked.length || working.length;
   const word = blocked.length ? (blocked.length === 1 ? "needs you" : "need you") : "working";
 

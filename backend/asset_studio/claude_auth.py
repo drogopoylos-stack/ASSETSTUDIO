@@ -250,16 +250,20 @@ def _find_claude() -> Optional[str]:
     return cc_session.find_claude()
 
 
-def open_login() -> dict:
+def open_login(config_dir: str = "") -> dict:
     """Open Claude Code in a visible terminal so the user can (re)authenticate in the browser.
 
     Running the CLI interactively refreshes ``~/.claude/.credentials.json`` — a silent token
     refresh if the refresh token is still good, or a full browser login if not — which is what
-    every Studio Claude call reads. Returns the command so the UI can show a manual fallback."""
+    every Studio Claude call reads. Returns the command so the UI can show a manual fallback.
+
+    `config_dir` signs in to ANOTHER account in a throwaway Claude home (claude_accounts.add): the
+    login in use is not touched, and the window closes by itself when the sign-in succeeds. The
+    launched process is returned as "proc" so the caller can see it end."""
     exe = _find_claude()
     if not exe:
         return {"ok": False, "error": "Claude Code CLI not found. Install it, then retry.",
-                "command": "claude"}
+                "command": "claude auth login"}
     # `claude auth login` goes straight to the browser sign-in. (Launching the bare CLI instead
     # just drops the user at an interactive prompt they then have to drive themselves.)
     cmd = f'"{exe}" auth login'
@@ -268,15 +272,38 @@ def open_login() -> dict:
     # The window-sweeper relocates browser windows tagged ASSET_STUDIO_CC to a spare monitor.
     # The OAuth window must stay in front of the user, so never let the login inherit that tag.
     env.pop("ASSET_STUDIO_CC", None)
+    for key in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_OAUTH_TOKEN",
+                "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"):
+        env.pop(key, None)
+    if config_dir:
+        env["CLAUDE_CONFIG_DIR"] = config_dir
+    proc = None
     try:
         if os.name == "nt":
             flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x00000010)
             note = ("Signing in to Claude Code. Finish the login in your browser, "
                     "then return to Asset Studio and click I have logged in.")
-            inner = f'title Claude Code Login & echo {note} & echo. & {cmd}'
-            subprocess.Popen(["cmd", "/k", inner], creationflags=flags, cwd=home, env=env)
+            if config_dir:
+                note = ("Adding a Claude account. The browser page uses the account that is signed in "
+                        "there, so change the account on that page first if it is not the one to add.")
+            # A Popen argv list backslash-escapes the embedded quotes. cmd.exe treats
+            # those backslashes literally. Keep the executable in a quoted variable
+            # so .exe and npm .cmd installs also work under paths with spaces or &.
+            shell = str(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe")
+            env["STUDIO_CLAUDE_LOGIN_EXE"] = exe
+            inner = (f'title Claude Code Login & echo {note} & echo. & '
+                     '"%STUDIO_CLAUDE_LOGIN_EXE%" auth login --claudeai')
+            stay = "/k"
+            if config_dir:                        # done = closed; an error stays readable
+                inner, stay = inner + " || pause", "/c"
+            proc = subprocess.Popen(f'"{shell}" /d /v:off {stay} {inner}', executable=shell,
+                                    creationflags=flags, cwd=home, env=env)
         elif sys_is_mac():
-            subprocess.Popen(["osascript", "-e", f'tell app "Terminal" to do script "{cmd}"'],
+            # Terminal.app starts its own shell, so the variable has to travel in the command.
+            # "proc" stays None: osascript ends at once, which says nothing about the sign-in.
+            script = (f"CLAUDE_CONFIG_DIR='{config_dir}' " if config_dir else "") + cmd
+            script = script.replace("\\", "\\\\").replace('"', '\\"')
+            subprocess.Popen(["osascript", "-e", f'tell app "Terminal" to do script "{script}"'],
                              cwd=home, env=env)
         else:
             for term in (["x-terminal-emulator", "-e"], ["gnome-terminal", "--"], ["xterm", "-e"]):
@@ -285,7 +312,8 @@ def open_login() -> dict:
                     break
                 except FileNotFoundError:
                     continue
-        return {"ok": True, "command": cmd}
+        out = {"ok": True, "command": cmd}
+        return {**out, "proc": proc} if config_dir else out
     except Exception as e:
         return {"ok": False, "error": str(e), "command": cmd}
 

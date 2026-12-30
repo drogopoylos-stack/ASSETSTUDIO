@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from . import fsutil
+from .command_progress import CommandProgress
 from .config import DATA_DIR, settings
 
 CODEX_PREFIX = "codex--"
@@ -1034,6 +1035,7 @@ class _Conv:
         self.mode = "full"
         self.planner = False
         self.approvals: list[dict] = []
+        self.images: dict[str, CommandProgress] = {}   # pictures being drawn now, by item id
         self.input_requests: list[dict] = []
         self.queue: list[dict] = []
         self.subs: dict[str, dict] = {}
@@ -1176,16 +1178,21 @@ def _skills_note(project_id: str) -> str:
     return "\n".join(lines)
 
 
-def _developer_notes(project_id: str = "") -> str:
+def _developer_notes(project_id: str = "", cwd: str = "") -> str:
     """What a Codex thread is told about the Studio. Codex has no --append-system-prompt; the
     thread's developer instructions are the channel, sent once and cached, where the old path put
     the Claude graph note in front of every single message."""
-    parts = []
+    parts, peer = [], ""
+    if project_id:
+        from . import delegation
+        peer = delegation.note("codex--" + bare(project_id), cwd)
+        if peer:
+            parts.append(peer)
     if settings.get("cc_graphify"):
         host = str(settings.get("host") or "127.0.0.1")
         if host in ("0.0.0.0", "::"):
             host = "127.0.0.1"
-        base = f"http://{host}:{settings.get('port') or 8778}/api/graphify/query"
+        base = f"http://{host}:{settings.get('port') or 8780}/api/graphify/query"
         parts.append(
             "CODE GRAPH: this project has a live code knowledge-graph kept current by Asset Studio. Ask it "
             "where a symbol is declared, what calls it and what it uses, before a broad text search:\n"
@@ -1198,7 +1205,8 @@ def _developer_notes(project_id: str = "") -> str:
     try:
         from . import cc_session
         parts.append(cc_session._studio_note(project_id))
-        if settings.get("cc_agent_bridge", True):
+        # ONE way to ask Claude, never two: a task the Studio runs, or the shell command.
+        if not peer and settings.get("cc_agent_bridge", True):
             parts.append(cc_session._bridge_note("codex"))
     except Exception:
         pass
@@ -1223,7 +1231,7 @@ def _thread_params(cwd: str, mode: str, model: str, project_id: str = "") -> dic
     p: dict = {"cwd": cwd, "approvalPolicy": approval, "sandbox": MODES[mode_of(mode)][1]}
     if model and model != "default":
         p["model"] = model
-    notes = _developer_notes(project_id)
+    notes = _developer_notes(project_id, cwd)
     if notes:
         p["developerInstructions"] = notes
     from .extra_mcp import servers as extra_servers
@@ -1573,6 +1581,7 @@ def _compact(conv: _Conv, srv: AppServer) -> dict:
 
 
 def _begin(conv: _Conv) -> None:
+    conv.images.clear()
     conv.working = True
     conv.turn_started = time.time()
     conv.text, conv.kind, conv.activity, conv.retry = "", "", "Thinking", ""
@@ -1806,6 +1815,9 @@ def _on_main_note(conv: _Conv, tid: str, method: str, p: dict) -> None:
         typ = item.get("type")
         with conv.lock:
             conv.retry = ""
+            if typ == "imageGeneration" and item.get("id"):
+                conv.images.setdefault(item["id"], CommandProgress("codex-images", conv.model or "default",
+                                                                   "Generating image"))
             if typ != "userMessage":
                 conv.activity = _activity(item)
             if typ == "agentMessage":
@@ -1839,6 +1851,11 @@ def _on_main_note(conv: _Conv, tid: str, method: str, p: dict) -> None:
                 conv.text = ""
         if typ == "imageGeneration":
             item = _keep_image(conv, item)
+            with conv.lock:
+                image = conv.images.pop(item.get("id"), None)
+            if image is not None:
+                image.finish(bool(item.get("studioRel") or item.get("savedPath")) and not item.get("failure")
+                             and item.get("status") not in ("failed", "interrupted"))
         if typ == "subAgentActivity" and item.get("agentThreadId"):
             sub = str(item["agentThreadId"])
             _adopt(sub, tid)
@@ -2196,11 +2213,49 @@ def _on_request(srv: AppServer, rid: Any, method: str, p: dict) -> None:
 # ---------------------------------------------------------------------------
 # One-shot runs (the co-agent review after a Claude turn)
 # ---------------------------------------------------------------------------
+class _Where:
+    """What _keep_image needs from a conversation: only where to put the picture."""
+    def __init__(self, cwd: str):
+        self.cwd = cwd
+
+
+def _waiter_rows(item: dict, root: str) -> list[dict]:
+    """One finished step of a one-shot run, as the feed rows its card shows."""
+    typ, at = item.get("type"), time.time()
+    ts = _hms(at)
+    if typ == "commandExecution":
+        return _cmd_events(_slim(item), ts, at, root)
+    if typ == "fileChange":
+        return _file_events(_slim(item), ts, at, root)
+    row = {"kind": "tool", "ts": ts, "at": at, "icon": "tool"}
+    if typ == "webSearch":
+        return [{**row, "tool": "WebSearch", "title": "WebSearch", "icon": "globe", "subtitle": str(item.get("query") or "")[:220]}]
+    if typ == "mcpToolCall":
+        return [{**row, "tool": "mcp", "title": f"{item.get('server')} · {item.get('tool')}"}]
+    if typ == "imageGeneration":
+        rel = str(item.get("studioRel") or item.get("savedPath") or "")
+        return [{**row, "tool": "ImageGen", "title": "Generate image", "ok": bool(rel)},
+                *([{"kind": "text", "ts": ts, "at": at, "text": rel}] if rel else [])]
+    return []
+
+
 def _on_waiter_note(w: dict, method: str, p: dict) -> None:
-    if method == "item/completed":
-        item = p.get("item") or {}
+    item = p.get("item") or {}
+    report = w.get("report")
+    if method == "item/started" and report and item.get("type") == "commandExecution":
+        report.rows(str(item.get("id") or ""), [{"kind": "tool", "ts": "", "at": time.time(), "icon": "terminal", "tool": "Bash",
+                                                 "title": "Shell", "command": _short_cmd(item.get("command"))[:4000]}])
+    elif method == "item/completed":
         if item.get("type") == "agentMessage" and item.get("text"):
             w["texts"].append(str(item["text"]))
+            if report:
+                report("", str(item["text"]))
+        elif report:
+            if item.get("type") == "imageGeneration":
+                item = _keep_image(_Where(w["root"]), item)       # into the folder, where the card can show it
+                if item.get("studioPath"):
+                    w.setdefault("images", []).append(str(item["studioPath"]))
+            report.rows(str(item.get("id") or ""), _waiter_rows(item, w["root"]))
     elif method == "error" and not p.get("willRetry"):
         w["error"] = str((p.get("error") or {}).get("message") or "error")
     elif method == "turn/completed":
@@ -2211,8 +2266,13 @@ def _on_waiter_note(w: dict, method: str, p: dict) -> None:
 
 
 def run_once(cwd: str, prompt: str, model: str = "default", effort: str = "default",
-             timeout: float = 900.0) -> str:
-    """Ask Codex one question in a throwaway conversation and return its answer (read-only)."""
+             timeout: Optional[float] = 900.0, *, report=None, work: bool = False, strict: bool = False,
+             on_stop=None) -> str:
+    """Ask Codex one question in a throwaway conversation and return its answer.
+
+    `timeout` None: it works until it is done. `on_stop` receives the function that ends it early.
+    `work`: it may change files in `cwd` (never outside it). `report` gets each step as it happens.
+    `strict`: refuse a model or an effort that this Codex does not have, instead of its default."""
     if not find_codex():
         return "[Codex is not installed. Install it from the chat box: pick Codex, then Install.]"
     try:
@@ -2224,38 +2284,128 @@ def run_once(cwd: str, prompt: str, model: str = "default", effort: str = "defau
         return "[Codex is not installed.]"
     if not ready_to_chat(acct):
         return "[Codex is not signed in. Sign in from the chat box: pick Codex, then Sign in.]"
-    model, _note = fit_model(model)
-    tp = _thread_params(cwd, "read-only", model)
+    asked, (model, other) = model, fit_model(model)
+    if strict and other:
+        return f"[Codex does not offer the model {asked}. Nothing started.]"
+    if strict and effort and effort != "default" and fit_effort(model, effort) != effort:
+        return f"[Codex does not offer the effort {effort} for this model. Nothing started.]"
+    mode = "ask" if work else "read-only"
+    tp = _thread_params(cwd, mode, model)
     tp["ephemeral"] = True
     try:
         r = srv.request("thread/start", tp, timeout=60) or {}
     except RpcError as e:
         return f"[Codex could not start a conversation: {e.message}]"
     tid = str(((r.get("thread") or {}).get("id")) or "")
-    w = {"ev": threading.Event(), "texts": [], "error": ""}
+    w = {"ev": threading.Event(), "texts": [], "error": "", "root": cwd, "report": report}
     _WAITERS[tid] = w
     try:
-        approval, pol = _policy("read-only")
+        if on_stop:
+            on_stop(lambda: (w.update(cancelled=True), w["ev"].set()))
+        approval, pol = _policy(mode)
         params = {"threadId": tid, "input": _inputs(prompt, None), "approvalPolicy": "never", "sandboxPolicy": pol}
         if model and model != "default":
             params["model"] = model
         fx = fit_effort(model, effort)
         if fx:
             params["effort"] = fx
-        srv.request("turn/start", params, timeout=60)
-        if not w["ev"].wait(timeout):
+        started = srv.request("turn/start", params, timeout=60) or {}
+        turn = str((started.get("turn") or {}).get("id") or "")
+        if not w["ev"].wait(timeout) or w.get("cancelled"):
             try:
-                srv.request("turn/interrupt", {"threadId": tid, "turnId": ""}, timeout=10)
+                srv.request("turn/interrupt", {"threadId": tid, "turnId": turn}, timeout=10)
             except Exception:
                 pass
-            return "[timed out]"
+            return "[stopped]" if w.get("cancelled") else "[timed out]"
         text = "\n\n".join(w["texts"]).strip()
         if w["error"] and not text:
             return f"[Codex: {w['error']}]"
+        if w.get("images"):          # the caller sees only this text, so a picture is named in it
+            text = (text + "\n\nPictures made:\n" + "\n".join("- " + x for x in w["images"])).strip()
         return text or "[no answer]"
     except RpcError as e:
         return f"[Codex: {e.message}]"
     finally:
+        _WAITERS.pop(tid, None)
+
+
+# ---------------------------------------------------------------------------
+# /ask: a question on the side (side_question.py)
+# ---------------------------------------------------------------------------
+_SIDE_RULES = """This is a side question from the user, asked beside the conversation above. You are a separate copy of that conversation. The main agent keeps working and does not see this.
+- Answer directly and briefly, in one reply, from what the conversation already contains.
+- Do not use tools, run commands, read files or change anything, and do not continue the main task.
+- If the conversation does not hold the answer, say so and suggest to ask in the main chat."""
+
+
+def thread_of(project_id: str, session: str = "") -> str:
+    return _active_thread(bare(project_id), session)
+
+
+def side_cancel(rid: str) -> bool:
+    w = _SIDE.get(rid)
+    if w is None:
+        return False
+    w["cancelled"] = True
+    w["ev"].set()
+    return True
+
+
+_SIDE: dict[str, dict] = {}
+
+
+def side_question(project_id: str, thread: str, question: str, history: Optional[list] = None, rid: str = "",
+                  path: str = "", timeout: float = 170.0) -> dict:
+    """Answer from a temporary, read-only fork of the thread. The thread itself is not touched, and
+    the fork is never saved."""
+    try:
+        srv = server()
+        if srv is None:
+            return {"error": "Codex is not installed."}
+        if not ready_to_chat(_read_account(srv)):
+            return {"error": "Codex is not signed in. Sign in from the chat box."}
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"Codex could not start: {getattr(e, 'message', e)}"}
+    params: dict = {"threadId": thread, "ephemeral": True, "excludeTurns": True,
+                    "approvalPolicy": "never", "sandbox": "read-only"}
+    cwd = known_cwd(project_id) or path
+    if cwd:
+        params["cwd"] = cwd
+    w: dict = {"ev": threading.Event(), "texts": [], "error": "", "cancelled": False}
+    tid = turn = ""
+    _SIDE[rid] = w
+    try:
+        r = srv.request("thread/fork", params, timeout=60) or {}
+        tid = str((r.get("thread") or {}).get("id") or "")
+        if not tid:
+            return {"error": "Codex opened no side conversation."}
+        _WAITERS[tid] = w
+        _STASH.pop(tid, None)
+        before = "".join(f"Earlier side question: {h.get('question')}\nYour answer: {h.get('response')}\n\n"
+                         for h in (history or [])[-20:])
+        start: dict = {"threadId": tid, "input": _inputs(f"{_SIDE_RULES}\n\n{before}The question: {question}", None),
+                       "approvalPolicy": "never", "sandboxPolicy": _policy("read-only")[1]}
+        fx = fit_effort(str(r.get("model") or ""), "low")     # an answer from memory, wanted now
+        if fx:
+            start["effort"] = fx
+        if not w["cancelled"]:
+            t = srv.request("turn/start", start, timeout=60) or {}
+            turn = str((t.get("turn") or {}).get("id") or "")
+            if not w["ev"].wait(timeout):
+                w["error"] = "Codex did not answer in time. Ask again."
+        if w["cancelled"]:
+            return {"cancelled": True}
+        text = (w["texts"] or [""])[-1].strip()
+        return {"answer": text} if text else {"error": w["error"] or "Codex gave no answer."}
+    except RpcError as e:
+        return {"error": f"Codex: {e.message}"}
+    finally:
+        if turn and (w["cancelled"] or not w["ev"].is_set()):
+            try:
+                srv.request("turn/interrupt", {"threadId": tid, "turnId": turn}, timeout=10)
+            except Exception:  # noqa: BLE001 - it ends by itself
+                pass
+        _SIDE.pop(rid, None)
         _WAITERS.pop(tid, None)
 
 
@@ -2271,12 +2421,13 @@ def live_state(project_id: str) -> dict:
         tokens = max(0, c.out_now - c.out_base)
         gen = c.gen_s + ((time.time() - c.msg_started) if c.msg_started else 0.0)
         activity = "Waiting for your answer" if c.approvals else (c.retry[:64] if c.retry else c.activity)
+        images = [{"id": item_id, **image.snapshot()} for item_id, image in c.images.items()]
         return {"working": True, "tokens": tokens, "activity": activity,
                 "elapsed": round(time.time() - c.turn_started, 1) if c.turn_started else 0.0,
                 "text": c.text[-6000:], "kind": c.kind if c.text else "",
                 "compacting": activity.startswith("Compacting"),
                 "tps": round(tokens / gen, 1) if gen > 0.4 and tokens else 0.0,
-                "gen_s": round(gen, 1), "model": c.model}
+                "gen_s": round(gen, 1), "model": c.model, "image_generations": images}
 
 
 def _publish(conv: _Conv, force: bool = False) -> None:
@@ -2928,7 +3079,8 @@ def events_for(thread_id: str, pid: str, root: str = "", tail_bytes: int = 0) ->
         at = float(r.get("at") or 0)
         ts = _hms(at)
         if t == "user":
-            text = str(r.get("text") or "")
+            from .delegation import without_hint
+            text = without_hint(str(r.get("text") or ""))
             ims = r.get("images") or []
             if ims:
                 rels = []
@@ -3026,10 +3178,10 @@ def events_for(thread_id: str, pid: str, root: str = "", tail_bytes: int = 0) ->
                 tools += 1
             elif typ == "imageGeneration":
                 fail = it.get("failure")
+                rel = it.get("studioRel") or it.get("savedPath") or ""
                 ev.append({"kind": "tool", "ts": ts, "at": at, "tool": "ImageGen", "title": "Generate image",
                            "icon": "tool", "subtitle": str(it.get("revisedPrompt") or "")[:220],
-                           **({"ok": False} if fail else {})})
-                rel = it.get("studioRel") or it.get("savedPath") or ""
+                           "ok": bool(rel) and not fail and it.get("status") not in ("failed", "interrupted")})
                 if rel:
                     ev.append({"kind": "text", "ts": ts, "at": at, "text": str(rel)})
                 elif fail:
@@ -3175,9 +3327,10 @@ def feed(project_id: str, limit: int = 150, session: str = "", kinds: str = "") 
         pass
     working = bool(c and (c.working or c.approvals))
     subs = sum(1 for s in (c.subs.values() if c else []) if s.get("running"))
+    from . import delegation
     return {"btw_pending": "", "lines": events[-limit:], "working": working,
             "tokens": max(0, (c.out_now - c.out_base)) if c and c.working else 0,
-            "agents_active": subs, "agent": "", "agent_log": "", "companions": {}, "session": tid,
+            "agents_active": subs, "agent": "", "agent_log": "", "companions": delegation.state("codex--" + pid, tid) if tid else {}, "session": tid,
             "awaiting_input": bool(c and c.approvals)}
 
 

@@ -121,9 +121,9 @@ def running_servers(project: Path) -> list[dict]:
     except Exception:
         return out
     try:
-        mine = int(settings.get("port", 8778) or 8778)
+        mine = int(settings.get("port", 8780) or 8780)
     except Exception:
-        mine = 8778
+        mine = 8780
     seen: set[int] = set()
     try:
         conns = psutil.net_connections(kind="inet")

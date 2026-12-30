@@ -12,6 +12,7 @@ import {
   Server,
   Settings as SettingsIcon,
   SlidersHorizontal,
+  Smartphone,
   SquareTerminal,
   Terminal,
   Trash2,
@@ -19,10 +20,12 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import CostPanel from "../components/CostPanel";
+import PhonePane from "./PhonePane";
 import { SkillsBrowser, SkillsTransfer, useSkills } from "../components/SkillsBrowser";
 import { settingSlug } from "../components/ui";
 import { FEED_DETAILS, detailSummary } from "../components/feedDetail";
 import AgentTerminal from "../components/AgentTerminal";
+import { ClaudeAccountsCard } from "../components/ClaudeAccounts";
 import { CodexAccountCard } from "../components/CodexPanel";
 import { LookSwitcher } from "../components/LookSwitcher";
 import { BarEditorBody } from "../components/StatusBar";
@@ -295,6 +298,7 @@ function VoiceEngineSection() {
   const [hasKey, setHasKey] = useState(false);
   const [keyInput, setKeyInput] = useState("");
   const [task, setTask] = useState("translate");
+  const [lang, setLang] = useState("en");
   const [saved, setSaved] = useState("");
   const note = (m: string) => { setSaved(m); window.setTimeout(() => setSaved(""), 3000); };
   function refresh() {
@@ -302,6 +306,7 @@ function VoiceEngineSection() {
       setEngine((s.engine || "local").toLowerCase());
       setHasKey(!!s.groq_key);
       setTask(s.task || "translate");
+      setLang(s.language ?? "en");
     }).catch(() => {});
   }
   useEffect(refresh, []);
@@ -324,6 +329,29 @@ function VoiceEngineSection() {
           <option value="local">Local — faster-whisper large-v3 (private, offline)</option>
             <option value="groq">Groq — whisper-large-v3 (free tier, no GPU cost)</option>
         </select>
+      </div>
+      {/* Whisper guesses the language from the accent when it is not told: English spoken with a
+          Greek accent came back written in Greek. Pinning it is what "as spoken" needs. */}
+      <div className="max-w-xs mt-3">
+        <label className="label">Language you speak</label>
+        <select className="input" value={lang}
+          onChange={(e) => {
+            const v = e.target.value;
+            setLang(v);
+            api.updateSettings({ voice_language: v }).then(() => {
+              note(v ? "Voice now listens for " + (v === "en" ? "English." : "Greek.")
+                     : "Voice now guesses the language (an accent can make it guess wrong).");
+              refresh();
+            }).catch(() => {});
+          }}>
+          <option value="en">English</option>
+          <option value="el">Greek</option>
+          <option value="">Auto-detect (can mistake an accent for another language)</option>
+        </select>
+        <p className="text-[11px] text-muted mt-1.5">
+          Used when the chat box voice chip says <b className="text-text">as spoken</b>.
+          With <b className="text-text">→ English</b> the result is always English.
+        </p>
       </div>
       {engine === "groq" && (
         <div className="mt-3 max-w-md">
@@ -500,22 +528,24 @@ function SwitchesSection() {
 interface NoteRow { key: string; label: string; why: string; default: boolean; tokens: number; on?: boolean }
 
 const NOTE_CATALOG: NoteRow[] = [
-  { key: "cc_agent_bridge", label: "Claude and GPT agents", default: true, tokens: 150,
-    why: "Tells Claude how to call Codex, and Codex how to call Claude." },
+  { key: "cc_delegate", label: "Tasks for other agents", default: true, tokens: 289,
+    why: "How a chat gives a task to GPT, or to another Claude account, and gets the answer back." },
+  { key: "cc_agent_bridge", label: "Claude and GPT agents", default: true, tokens: 133,
+    why: "Tells Claude how to call Codex, and Codex how to call Claude. Sent only while Tasks for other agents is off." },
   { key: "cc_web_tools", label: "Blocked web pages and search", default: true, tokens: 138,
     why: "A stealth fetch for pages that refuse robots, and a keyless search." },
   { key: "cc_graphify", label: "Code graph", default: true, tokens: 544,
     why: "Where a symbol is and what calls it, from the live graph instead of grep." },
   { key: "cc_phases", label: "Build phases panel", default: true, tokens: 213,
-    why: "The phase list beside the chat, kept current by the agent." },
+    why: "Show Build phases in the left sidebar and let the agent update the phase list." },
   { key: "cc_1m", label: "1M context", default: true, tokens: 97,
     why: "Allows 1M context. Off limits new Claude sessions to 200k, including native 1M models." },
   { key: "cc_fable_efficient", label: "Token economy", default: true, tokens: 279,
     why: "Act on what is known, do not re-derive, lead with the outcome, and batch shell commands so one round trip does the work of several. Claude models." },
   { key: "cc_force_plan", label: "Force plan mode", default: false, tokens: 174,
     why: "Starts every conversation in plan mode. The plan note is sent while a session is in plan mode." },
-  { key: "cc_memory", label: "Memory", default: true, tokens: 43,
-    why: "Off adds a short note that memory is not available; on costs nothing here." },
+  { key: "cc_memory", label: "Memory", default: true, tokens: 0,
+    why: "Claude Code's own memory. Off switches it off in Claude Code itself. No note is sent either way." },
 ];
 
 function AgentNotesSection({ sync, refresh }: { sync: Record<string, (v: boolean) => void>; refresh: string }) {
@@ -545,8 +575,9 @@ function AgentNotesSection({ sync, refresh }: { sync: Record<string, (v: boolean
       .catch((e) => setNote("could not save: " + String(e?.message || e)))
       .finally(() => setBusy(""));
   };
-  // Memory is the one inverted row: its note is sent when the switch is OFF.
-  const total = rows.reduce((s, r) => s + ((r.key === "cc_memory" ? !r.on : r.on) ? r.tokens : 0), 0) + 207;
+  // The bridge note stands in for the note on tasks: an agent gets one of the two, not both.
+  const tasks = rows.some((r) => r.key === "cc_delegate" && r.on);
+  const total = rows.reduce((s, r) => s + (r.on && !(tasks && r.key === "cc_agent_bridge") ? r.tokens : 0), 0) + 207;
   return (
     <div className="mt-6 pt-4 border-t border-line">
       <div className="flex items-baseline justify-between gap-3">
@@ -594,12 +625,16 @@ function PlanningPane() {
   const [phases, setPhases] = useState(true);
   const [forcePlan, setForcePlan] = useState(false);
   const [phaseArchive, setPhaseArchive] = useState(true);
+  const [agentProfiles, setAgentProfiles] = useState(true);
+  const [delegate, setDelegate] = useState(true);
   const [saved, setSaved] = useState("");
   useEffect(() => {
     api.settings().then((st) => {
       setPhases(st?.cc_phases !== false);
       setForcePlan(!!st?.cc_force_plan);
       setPhaseArchive(st?.cc_phase_archive !== false);
+      setAgentProfiles(st?.cc_agent_profiles !== false);   // on unless explicitly off
+      setDelegate(st?.cc_delegate !== false);
     }).catch(() => {});
   }, []);
   function save(patch: any, note: string) {
@@ -661,10 +696,45 @@ function PlanningPane() {
         </label>
       )}
 
+      <label className="flex items-start gap-2 cursor-pointer select-none mt-4">
+        <input type="checkbox" className="mt-0.5" checked={delegate}
+          onChange={(e) => { setDelegate(e.target.checked); save({ cc_delegate: e.target.checked },
+            e.target.checked ? "Tasks for other agents on. New conversations can use it."
+                             : "Tasks for other agents off."); }} />
+        <span>
+          <span className="text-sm">Tasks for other agents: GPT and Claude</span>
+          <span className="block text-xs text-muted mt-0.5 max-w-xl">
+            Tell the chat "give this to GPT" or "send this to account 2". The chat's agent starts that agent
+            in the same folder, you see its card and its steps, and the answer comes back to the chat. It can
+            edit files only if the chat can edit without a question.
+          </span>
+        </span>
+      </label>
+
+      <label className="flex items-start gap-2 cursor-pointer select-none mt-4">
+        <input type="checkbox" className="mt-0.5" checked={agentProfiles}
+          onChange={(e) => { setAgentProfiles(e.target.checked); save({ cc_agent_profiles: e.target.checked },
+            e.target.checked ? "Agent profiles on — ask for an agent on a model and effort, and that is what runs."
+                             : "Agent profiles off — subagents take the model and effort of the conversation."); }} />
+        <span>
+          <span className="text-sm">Agent profiles: exact model and effort for each agent</span>
+          <span className="block text-xs text-muted mt-0.5 max-w-xl">
+            Claude Code's Agent tool can pick a model family for a subagent, but never an exact version
+            and never an effort. This gives every chat one agent type per model and effort, from the
+            installed Claude Code's own model list: <b className="text-text/80">opus-5-6-xhigh</b>,
+            sonnet-5-6-high, fable-5-1-max, haiku-4-5 and the rest. Ask for "an Opus 5.6 agent at
+            xhigh" and that is what runs, with no question first. Each agent's card shows the model and
+            effort it really ran at, read from its own transcript. Costs about 770 tokens a session
+            (measured: the agent list and one short rule), read from the cache after the first
+            message. On by default.
+          </span>
+        </span>
+      </label>
+
       {!!saved && <div className="text-xs text-ok mt-3">{saved} Takes effect on your next message.</div>}
 
       <AgentNotesSection refresh={saved}
-        sync={{ cc_phases: setPhases, cc_force_plan: setForcePlan }} />
+        sync={{ cc_phases: setPhases, cc_force_plan: setForcePlan, cc_delegate: setDelegate }} />
     </Section>
   );
 }
@@ -691,7 +761,7 @@ function SkillsSection() {
 
   return (
     <Section title="Skills"
-      desc="Instructions Claude loads only when it needs them. A skill that is off cannot be loaded at all, so it costs nothing but the one line of description below its name."
+      desc="Active skills are available to workspace agents. Each agent can read the instructions when relevant."
       right={<div className="text-xs text-muted text-right">
         <div><span className="text-text tabular-nums">{on}</span> of {lib.skills.length} on</div>
         <button className="text-brand hover:underline inline-flex items-center gap-1"
@@ -701,7 +771,8 @@ function SkillsSection() {
         empty="No skills installed. They live in ~/.claude/skills/<name>/SKILL.md, and the Studio installs the bundled ones there when it starts." />
       <SkillsTransfer lib={lib} />
       <p className="text-[11px] text-muted/70 mt-3 leading-relaxed">
-        A new skill arrives <span className="text-muted">off</span> — nothing adds itself to your prompt.
+        A new skill arrives <span className="text-muted">off</span> — nothing adds itself to your prompt —
+        unless it is marked <span className="text-muted">required</span>, because a rule depends on it.
         A change applies to your next message, in every project. The same list is beside your code
         in the Workspace, behind the wand.
       </p>
@@ -735,14 +806,14 @@ const FIND: Find[] = [
 
   // Skills
   { label: "Skills", pane: "skills", also: "skill claude enable disable wand",
-    what: "Instructions Claude loads only when it needs them. Each with its own switch." },
+    what: "Manage the skills available to workspace agents." },
 
   // Planning & review — the agent notes
   { label: "Claude and GPT agents", pane: "planning", also: "bridge delegate codex call each other cc_agent_bridge",
     what: "Tells Claude how to call Codex, and Codex how to call Claude." },
   { label: "Blocked web pages and search", pane: "planning", also: "403 cloudflare stealth fetch scrapling", what: "A stealth fetch for pages that refuse robots, and a keyless search." },
   { label: "Code graph", pane: "planning", also: "graphify symbol callers grep", what: "Where a symbol is and what calls it, from the live graph instead of grep." },
-  { label: "Build phases panel", pane: "planning", also: "tasks steps progress", what: "The phase list beside the chat, kept current by the agent." },
+  { label: "Build phases panel", pane: "planning", also: "tasks steps progress", what: "Show Build phases in the left sidebar and let the agent update the phase list." },
   { label: "Keep the phase list short", pane: "planning", also: "tasks reminder archive tokens bloat finished phases", what: "Move a finished phase list out of the session's task list, which Claude Code repeats every few tool calls." },
   { label: "1M context", pane: "planning", also: "context window 200k long", what: "Whether new Claude sessions may use the 1M window." },
   { label: "Token economy", pane: "planning", also: "cheap model routing shell batching round trip", what: "How a Claude session is told to spend." },
@@ -751,6 +822,12 @@ const FIND: Find[] = [
 
   // The other panes, at pane level
   { label: "Appearance", pane: "general", also: "theme dark light skin look colour status bar notification", what: "Theme and the look of the Studio." },
+  { label: "Phone access", pane: "phone", also: "mobile app iphone android pair code qr connect remote wifi tailscale device phone_access",
+    what: "Read and answer your chats from your phone. Make a code here and enter it on the phone." },
+  { label: "Keep the PC awake", pane: "phone", also: "sleep standby power phone_awake",
+    what: "The PC does not sleep while an agent works, so the phone can reach it." },
+  { label: "Use it anywhere", pane: "phone", also: "phone outside away remote internet cloudflare tunnel tailscale funnel domain microphone https phone_away",
+    what: "A fixed address, so the phone works on any network and its microphone works too." },
   { label: "Voice", pane: "general", also: "speech dictation groq whisper microphone", what: "Which engine turns your speech into text." },
   { label: "Claude Code", pane: "models", also: "sign in login install update version anthropic", what: "Claude's install and sign-in on this PC." },
   { label: "Codex", pane: "models", also: "openai gpt sign in login install update", what: "Codex's install and sign-in on this PC." },
@@ -758,7 +835,10 @@ const FIND: Find[] = [
   { label: "Plugins", pane: "plugins", also: "tabs background helpers on off", what: "Every optional tab and background helper, on or off." },
   { label: "Cost", pane: "cost", also: "spend money usage dollars budget cap limit tokens", what: "What the agents have cost, and on what." },
   { label: "Prompt cache", pane: "cost", also: "cache guard compact screenshots expire", what: "Keeps a long session's cache from being written again." },
-  { label: "Coding agents", pane: "agents", also: "codex claude terminal cli", what: "An agent's own terminal interface, in a box of its own." },
+  { label: "Tasks for other agents", pane: "planning", also: "delegate gpt codex claude account subagent hand over ask cc_delegate", what: "A chat gives a task to GPT, or to another Claude account, and gets the answer back." },
+  { label: "Agent profiles", pane: "planning", also: "subagent model effort opus sonnet fable haiku cc_agent_profiles", what: "One agent type per exact model and effort, for every chat." },
+  { label: "Claude accounts", pane: "agents", also: "switch second account sign in login add", what: "The Claude accounts saved on this PC, and which one is in use." },
+  { label: "Coding agents", pane: "agents", also: "codex claude account switch terminal cli", what: "An agent's own terminal interface, in a box of its own." },
 ];
 
 /**
@@ -790,6 +870,10 @@ const PANES: { id: string; label: string; icon: React.ReactNode; render: () => R
     render: () => (<><AppearanceSection /><SwitchesSection /><VoiceEngineSection /></>),
   },
   {
+    id: "phone", label: "Phone", icon: <Smartphone size={14} />,
+    render: () => <PhonePane />,
+  },
+  {
     id: "models", label: "Models", icon: <Boxes size={14} />,
     render: () => (<><ClaudeAccountSection /><CodexAccountCard /><ApiKeysSection /></>),
   },
@@ -815,7 +899,7 @@ const PANES: { id: string; label: string; icon: React.ReactNode; render: () => R
   // this one launches an agent in its own interface, in a box of its own.
   {
     id: "agents", label: "Coding agents", icon: <SquareTerminal size={14} />,
-    render: () => <><CodexAccountCard /><AgentTerminal /></>,
+    render: () => <><ClaudeAccountsCard /><CodexAccountCard /><AgentTerminal /></>,
   },
 ];
 

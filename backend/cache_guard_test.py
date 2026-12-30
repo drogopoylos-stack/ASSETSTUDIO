@@ -16,6 +16,7 @@ import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, ".")
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
@@ -98,6 +99,15 @@ try:
     lv2 = cc._Live("guard-small", proc, None, ("exe",), "sess-s")
     lv2.last_api, lv2.ctx_tokens, lv2.cache_ttl = time.time() - 3010, 40_000, 3600.0
     check("a small session is left alone", cc._cache_guard_tick(lv2, time.time()) == "small" and len(sent) == 1)
+    # A steering message joins the turn that runs, so no later turn sets `outstanding` back to 0.
+    lv3 = cc._Live("guard-steered", proc, None, ("exe",), "sess-3")
+    lv3.last_write = time.time() - 3200
+    lv3.last_result, lv3.outstanding = time.time() - 3100, 1
+    lv3.last_api, lv3.ctx_tokens, lv3.cache_ttl = time.time() - 3010, 820_000, 3600.0
+    check("a steering message in the last turn does not switch it off",
+          cc._cache_guard_tick(lv3, time.time()) == "compact")
+    lv3.guard_at, lv3.last_write = 0.0, time.time()
+    check("a message that waits for its turn does", cc._cache_guard_tick(lv3, time.time()) == "busy")
 finally:
     cc._write_msg, cc._open_background = real_write, real_bg
 
@@ -138,6 +148,66 @@ cg.flush()
 rec = cg.record("reader-proj")
 check("and kept for the next backend", rec.get("ctx") == 705002 and rec.get("version") == "2.1.322"
       and rec.get("session_id") == "sess-r", rec)
+
+section("the reader: a turn that the CLI starts itself, and the shells a chat waits on")
+
+
+def _msg(tokens):
+    return [{"type": "stream_event", "parent_tool_use_id": None, "event": e} for e in (
+        {"type": "message_start", "message": {"model": "claude-opus-5-5", "usage": {"input_tokens": 2, "output_tokens": 1}}},
+        {"type": "message_delta", "usage": {"output_tokens": tokens}}, {"type": "message_stop"})]
+
+
+logs = Path(_data.name) / "wake.log"
+events = [{"type": "system", "subtype": "task_started", "task_id": "s1", "task_type": "local_bash"},
+          {"type": "system", "subtype": "task_started", "task_id": "s2", "task_type": "local_bash"},
+          {"type": "system", "subtype": "task_started", "task_id": "a1", "task_type": "local_agent"},
+          *_msg(400), {"type": "result", "subtype": "success", "total_cost_usd": 1.0, "num_turns": 1},
+          {"type": "system", "subtype": "task_notification", "task_id": "s1", "status": "completed"},
+          *_msg(30), {"type": "result", "subtype": "success", "total_cost_usd": 1.5, "num_turns": 1}]
+logs.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+lw = cc._Live("wake-proj", dead, None, ("exe", "cwd", "claude-opus-5-5", "bypassPermissions", False, "xhigh"), None)
+lw.log_path, lw.last_write = logs, time.time() - 60
+cc._live_reader(lw)
+rows = [json.loads(x) for x in (Path(_data.name) / "turns.jsonl").read_text(encoding="utf-8").splitlines()
+        if x.strip() and json.loads(x).get("project") == "wake-proj"]
+check("the second turn counts its own tokens only", [r["tokens"] for r in rows] == [400, 30], rows)
+shells = getattr(lw, "shells", None)
+check("the open shell is known, the finished one and the agent are not", list(shells or {}) == ["s2"], shells)
+
+
+def reap(live, now):
+    """One pass of the real reaper loop, with its clock at `now`. True = it ended the chat."""
+    ended, loops, naps = [], [], []
+
+    def nap(_s):
+        if naps:
+            raise InterruptedError
+        naps.append(1)
+    live.alive, live.proc = True, SimpleNamespace(poll=lambda: None, pid=0)
+    os.utime(live.log_path, (now - 1000, now - 1000))
+    live.last_write = live.last_result = now - 1000             # past the 15 minutes
+    with patch.object(cc, "time", SimpleNamespace(time=lambda: now, sleep=nap)), \
+         patch.object(cc, "_live", {live.project_id: live}), patch.object(cc, "_reaper_started", False), \
+         patch.object(cc, "_kill_live", lambda lv: ended.append(lv)), patch.object(cc, "_open_background", lambda pid: []), \
+         patch.object(cc.threading, "Thread", lambda target, **k: SimpleNamespace(start=lambda: loops.append(target))):
+        cc._start_reaper()
+        try:
+            loops[0]()
+        except InterruptedError:
+            pass
+    return ended == [live]
+
+
+check("the reaper leaves a chat that waits on its shell", not reap(lw, time.time()))
+check("and one that waits for almost two hours", not reap(lw, time.time() + 7100))
+check("but not for longer", reap(lw, time.time() + 7300))
+logf = Path(_data.name) / "shell-done.log"
+logf.write_text("\n".join(json.dumps(e) for e in (events[0], events[-5])) + "\n", encoding="utf-8")
+ld = cc._Live("shell-done-proj", dead, None, ("exe",), None)
+ld.log_path = logf
+cc._live_reader(ld)
+check("a finished shell holds nothing", reap(ld, time.time()))
 
 section("adoption: the next backend inherits the high-water mark")
 cc._register(lr, "C:/x")

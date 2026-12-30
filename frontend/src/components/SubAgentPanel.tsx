@@ -18,11 +18,14 @@ import { cls, pollWhileVisible } from "./ui";
 const TERMINAL = new Set(["completed", "stopped", "failed", "error", "cancelled",
                           "canceled", "killed", "timed_out", "timeout"]);
 
-export function SubAgentPanel({ projectId, agentId, cli, onClose, onContinue }: {
+export function SubAgentPanel({ projectId, agentId, cli, onClose, onContinue, chrome }: {
   projectId: string;
   agentId: string;
   cli?: boolean;
   onClose?: () => void;
+  /** The pane's own controls (drag grip, full window), drawn in this header beside the close
+   *  button. They used to float over the header's right end and hid the X under them. */
+  chrome?: React.ReactNode;
   /** Ask the PARENT to send this agent more work. Only the parent can — see the note below. */
   onContinue?: (agentId: string, text: string) => void;
 }) {
@@ -77,9 +80,10 @@ export function SubAgentPanel({ projectId, agentId, cli, onClose, onContinue }: 
         </span>
         <button onClick={load} className="shrink-0 p-0.5 rounded text-muted/60 hover:text-brand"
           title="Read it again now"><RefreshCw size={12} /></button>
+        {chrome}
         {onClose && (
           <button onClick={onClose} className="shrink-0 p-0.5 rounded text-muted/60 hover:text-danger"
-            title="Close this view"><X size={13} /></button>
+            title="Close this subagent pane (the agent keeps running)"><X size={14} /></button>
         )}
       </div>
 

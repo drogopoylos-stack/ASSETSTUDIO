@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Bot, FileEdit, Loader2, X } from "lucide-react";
+import { AlertTriangle, Bot, FileEdit, Loader2, Maximize2, X } from "lucide-react";
 import { api } from "../api/client";
 import { useStore } from "../store/useStore";
 import type { SubAgent, SubAgentClash } from "../types";
@@ -19,6 +19,8 @@ const baseName = (p: string) => (p || "").replace(/[\\/]+$/, "").split(/[\\/]/).
 export function SubAgentPill({ compact }: { compact?: boolean }) {
   const projectId = useStore((s) => s.activeProject);
   const rootPath = useStore((s) => s.workspaceTarget) || "";
+  // Watch one live: the Workspace opens it in a pane of its own, the same as the Agents panel does.
+  const openAgentInWorkspace = useStore((s) => s.openAgentInWorkspace);
   const [open, setOpen] = useState(false);
   const [agents, setAgents] = useState<SubAgent[]>([]);
   const [running, setRunning] = useState(0);
@@ -136,6 +138,11 @@ export function SubAgentPill({ compact }: { compact?: boolean }) {
                       <span className="shrink-0 font-mono text-[11px] text-muted tabular-nums">
                         {!!a.ms && fmtMs(a.ms)}{!!a.tokens && ` · ${fmtTok(a.tokens)}`}
                       </span>
+                      <button onClick={() => { openAgentInWorkspace(projectId, a.agent_id); setOpen(false); }}
+                        title="Open this agent in its own pane and watch it work"
+                        className="shrink-0 p-0.5 rounded text-muted/60 hover:text-brand">
+                        <Maximize2 size={12} />
+                      </button>
                     </div>
                     {/* "1 agent" says something is delegated and nothing else. This is the
                         question actually being asked: what is it doing right now. */}
@@ -159,7 +166,11 @@ export function SubAgentPill({ compact }: { compact?: boolean }) {
                       ) : null
                     )}
                     <div className="flex items-center gap-3 mt-0.5 text-[11px] text-muted/70 font-mono">
-                      {!!a.model && <span className="truncate max-w-[11rem]">{a.model}</span>}
+                      {/* the effort it really ran at, from its own transcript */}
+                      {!!a.model && <span className="truncate max-w-[14rem]"
+                        title={a.effort ? `ran at ${a.effort} effort, read from its own transcript` : "the model it ran on"}>
+                        {a.model}{a.effort && <span className="text-text/70"> · {a.effort}</span>}
+                      </span>}
                       {/* Quiet is not stopped. Say how quiet, and let the user judge. */}
                       {a.open && !a.running && (
                         <span className={a.activity?.phase === "generating" ? "text-muted/70" : "text-warn/80"}

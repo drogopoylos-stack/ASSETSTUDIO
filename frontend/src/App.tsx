@@ -1,6 +1,10 @@
 import { Suspense, lazy, useEffect } from "react";
 import ClaudeLoginModal from "./components/ClaudeLoginModal";
+import SideOverlay from "./components/SideOverlay";
+import { ConnectorsHost } from "./components/ConnectorsPanel";
+import { ImageViewHost } from "./components/ImageView";
 import StatusBar from "./components/StatusBar";
+import { useTeamWatch } from "./components/together";
 import Toasts from "./components/Toasts";
 import TopNav from "./components/TopNav";
 import UpdateBanner from "./components/UpdateBanner";
@@ -19,6 +23,7 @@ const PAGES: Record<string, React.LazyExoticComponent<React.FC>> = {
   workspace: lazy(() => import("./pages/Workspace")),
   workflows: lazy(() => import("./pages/Workflows")),
   plans: lazy(() => import("./pages/Plans")),
+  team: lazy(() => import("./pages/Team")),
   settings: lazy(() => import("./pages/Settings")),
 };
 
@@ -43,6 +48,7 @@ export default function App() {
   // Mounted here, not in Workspace: a turn usually finishes while you are looking at some
   // other tab, and Workspace is unmounted then.
   useTurnEndNotifier();
+  useTeamWatch();
   useEffect(() => {
     loadPlugins();
     const onPop = () => useStore.setState({ tab: tabFromPath() });
@@ -52,10 +58,10 @@ export default function App() {
   const effTab = allowed ? tab : "workspace";      // must match the page actually rendered
   const fullWidth = effTab === "mission"; // canvas tab uses the whole window
   // these manage their own full-window layout
-  const fullBleed = effTab === "workspace" || effTab === "workflows" || effTab === "plans";
+  const fullBleed = effTab === "workspace" || effTab === "workflows" || effTab === "plans" || effTab === "team";
   return (
     <div className="h-screen flex flex-col bg-bg text-text">
-      <TopNav />
+      <TopNav showProgress={effTab !== "workspace"} />
       <main className={cls("flex-1 min-h-0", fullBleed ? "overflow-hidden" : "overflow-y-auto")}>
         <Suspense fallback={<PageLoading />}>
           {fullBleed ? (
@@ -78,6 +84,9 @@ export default function App() {
       <UpdateBanner />
       <Toasts />
       <ClaudeLoginModal />
+      <SideOverlay />
+      <ConnectorsHost />
+      <ImageViewHost />
     </div>
   );
 }

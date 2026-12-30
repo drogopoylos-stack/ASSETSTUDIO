@@ -35,6 +35,22 @@ export type WSEventType =
   | "stats"
   | "cc_live";
 
+export interface LiveWork {
+  agent: string;
+  activity: string;
+  elapsed: number;
+  subagents?: number;
+  progress?: number | null;
+  eta_seconds?: number | null;
+  command?: {
+    activity?: string;
+    elapsed?: number;
+    progress?: number | null;
+    eta_seconds?: number | null;
+    estimated_seconds?: number | null;
+  } | null;
+}
+
 export interface WSEvent {
   type: WSEventType;
   message?: string | null;
@@ -221,7 +237,10 @@ export interface GitBranches {
   ok: boolean;
   error?: string;
   local: GitBranch[];
-  remote: { name: string; when: string; ts: number; subject: string; sha: string; author: string }[];
+  /** every remote branch; `tracked_by` = local branches that follow it, `local` = the name a
+   *  check-out gives it (origin/demo -> demo) */
+  remote: { name: string; when: string; ts: number; subject: string; sha: string; author: string;
+            tracked_by?: string[]; local?: string }[];
   fetched_at?: number;
 }
 
@@ -342,6 +361,7 @@ export interface FeedEvent {
   subtitle?: string;
   command?: string;
   icon?: string;
+  imagePath?: string;
   ok?: boolean;
   tokens?: number;
   /** the model stopped at its output limit (stop_reason: max_tokens) — the answer really is cut */
@@ -363,6 +383,8 @@ export interface SubAgent {
   description?: string;
   agent_type?: string;
   model?: string;
+  /** The effort it REALLY ran at, read from its own transcript ("" = the model has none). */
+  effort?: string;
   status?: string;
   background?: boolean;
   running?: boolean;
@@ -453,7 +475,7 @@ export interface FeedResponse {
   agents_active?: number;
   agent?: string;
   agent_log?: string;
-  companions?: Record<string, { text: string; ts: number; running: boolean }>;
+  companions?: Record<string, TeamReply>;
 }
 
 export interface UsageWindow {
@@ -472,6 +494,39 @@ export interface UsageLimit {
   percent: number;
   resets_at?: string;
 }
+
+export interface ClaudeAccount {
+  id: string;
+  number: number;        // fixed: "account 2" in a chat is this one, also after a switch
+  agent: boolean;        // it has its own sign-in for agents, so a chat can send it a task
+  name: string;          // the email
+  workspace: string;     // the organisation
+  plan: string;
+  active: boolean;
+  expired: boolean;      // its saved login is too old to use: sign in again
+  /** what its meters last showed; buckets that have reset since are left out */
+  usage: { windows: UsageWindow[]; limits: UsageLimit[]; at: number } | null;
+}
+export interface ClaudeAccounts {
+  ok: boolean;
+  error?: string;
+  accounts?: ClaudeAccount[];
+  /** chats that still have their prompt cache; a switch loses it, so each is sent in full once */
+  warm?: { chats: number; tokens: number };
+  /** folders where Claude works now; a switch waits for them */
+  busy?: string[] | boolean;
+  login?: { pending: boolean; success?: boolean; error?: string; email?: string; same?: boolean;
+    /** the number of the account that this sign-in is for, when it is a sign-in for agents */
+    agent?: number };
+}
+
+export interface McpServerRow {
+  name: string; on: boolean;
+  source?: "claudeai" | "pc" | "studio";
+  /** what the last check found; absent until there was one */
+  status?: string; error?: string; tools?: string[];
+}
+export interface McpServers { ok: boolean; error?: string; servers: McpServerRow[]; checked_at?: number }
 
 /** One row of the Plan usage account picker (GET /api/mission/usage/accounts). */
 export interface UsageAccount {
@@ -706,6 +761,7 @@ export interface Skill {
   description: string;
   scope: string;
   enabled: boolean;
+  required?: boolean;   // a rule tells agents to invoke it, so it never defaults off
   state: string;
   category?: string;
   created?: string;     // display string (frontmatter `created` or file creation time)
@@ -905,4 +961,13 @@ export interface BoostStatus {
   messages: number;
   prefetched: number;
   since: number;
+}
+
+export interface TeamReply {
+  agent?: string; model?: string; task?: string; text: string; ts: number;
+  account?: number;      // the Claude account that did it, when the user named one
+  nolimit?: boolean;     // sent without the 15 minute limit
+  shell?: boolean;       // it may run commands
+  stopped?: boolean;     // the user or the chat ended it
+  running: boolean; delegated?: boolean; error?: boolean; ended?: number;
 }

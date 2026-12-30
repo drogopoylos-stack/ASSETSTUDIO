@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from .. import cc_session, mission, usage
+from .. import side_question
 
 router = APIRouter(prefix="/api/mission", tags=["mission"])
 
@@ -16,6 +17,32 @@ router = APIRouter(prefix="/api/mission", tags=["mission"])
 def overview(force: bool = False):
     """Projects + active agents + running localhost servers + headline counts."""
     return mission.overview(force=force)
+
+
+@router.get("/rail")
+def rail():
+    """Two facts per project for the workspace list's colours: when it last did anything, and
+    whether its last turn ended on a question to you. Read from the cached overview (which
+    refreshes itself in the background), so a poll of this costs nothing. Keys are lower-case:
+    the overview names a project by its transcript folder, whose drive letter can be either case."""
+    ov = mission.overview()
+    out = {str(p.get("id", "")).lower(): {
+        "last": p.get("last_activity") or 0,
+        "awaiting": bool(p.get("awaiting_input")),
+        "elapsed": 0.0,
+    } for p in (ov.get("projects") or []) if p.get("id")}
+    # How long the running turn has run, for the working rows' timer. In memory, no file read.
+    for pid in list(cc_session._live.keys()):
+        try:
+            st = cc_session.live_state(pid)
+        except Exception:
+            continue
+        if st.get("working") and st.get("elapsed"):
+            pfx = mission.alt_prefix(pid)
+            key = (pid[len(pfx):] if pfx else pid).lower()
+            row = out.setdefault(key, {"last": 0, "awaiting": False, "elapsed": 0.0})
+            row["elapsed"] = max(row["elapsed"], float(st["elapsed"]))
+    return {"projects": out}
 
 
 @router.get("/projects/{project_id}/feed")
@@ -48,8 +75,8 @@ async def usage_accounts():
 
 @router.get("/usage")
 async def usage_summary(force: bool = False, provider: str = "auto"):
-    """What is left on one account: plan windows (Claude, Codex) or the API balance (DeepSeek,
-    Kimi, OpenRouter). `auto` is the first one that answers, Claude first."""
+    """What is left on one account: the plan windows of Claude or Codex. `auto` is the first one that
+    answers, Claude first."""
     from .. import usage_accounts as ua
     if provider != "auto" and not ua.known(provider):
         return {"available": False, "windows": [], "error": "Unknown usage provider"}
@@ -68,11 +95,8 @@ async def usage_summary(force: bool = False, provider: str = "auto"):
     first = await claude()
     if first.get("available"):
         return first
-    for pid in ("codex", "deepseek", "kimi", "openrouter"):
-        data = await run_in_threadpool(ua.read, pid, force)
-        if data.get("available"):
-            return data
-    return first
+    data = await run_in_threadpool(ua.read, "codex", force)
+    return data if data.get("available") else first
 
 
 @router.get("/projects/{project_id}/context")
@@ -281,6 +305,39 @@ def get_mode(project_id: str, agent: str = "claude"):
 def put_mode(project_id: str, body: ModeBody):
     from .. import session_modes
     return {"ok": session_modes.put(project_id, body.agent, body.mode)}
+
+
+class AskBody(BaseModel):
+    question: str
+    id: str = ""                 # made by the window, so it can cancel a question it still waits for
+    agent: str = "claude"
+    model: str = "default"
+    effort: str = "default"
+    permission_mode: str = "default"
+    session: str = ""
+    path: str = ""
+
+
+@router.post("/projects/{project_id}/ask")
+def ask_ask(project_id: str, body: AskBody):
+    """/ask: one question on the side. Answers when the answer is there; the main turn goes on."""
+    return side_question.ask(project_id, body.question, body.id, body.agent, body.model, body.effort,
+                             body.permission_mode, body.session, body.path)
+
+
+@router.get("/projects/{project_id}/ask")
+def ask_earlier(project_id: str, agent: str = "claude", session: str = ""):
+    return side_question.earlier(project_id, agent, session)
+
+
+@router.delete("/projects/{project_id}/ask")
+def ask_clear(project_id: str, agent: str = "claude", session: str = ""):
+    return side_question.clear(project_id, agent, session)
+
+
+@router.post("/ask/{qid}/cancel")
+def ask_cancel(qid: str):
+    return side_question.cancel(qid)
 
 
 @router.get("/attention")

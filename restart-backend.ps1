@@ -22,13 +22,13 @@ Write-Host '  waiting for it to come up...'
 $ok = $false
 for ($i = 0; $i -lt 15; $i++) {
   Start-Sleep -Seconds 1
-  try { $h = Invoke-RestMethod 'http://127.0.0.1:8778/api/health' -TimeoutSec 3; if ($h.ok) { $ok = $true; break } } catch {}
+  try { $h = Invoke-RestMethod 'http://127.0.0.1:8780/api/health' -TimeoutSec 3; if ($h.ok) { $ok = $true; break } } catch {}
 }
 
 Write-Host ''
 if ($ok) {
   $wf = 'no'
-  try { Invoke-RestMethod 'http://127.0.0.1:8778/api/workflows?limit=1' -TimeoutSec 3 | Out-Null; $wf = 'yes' } catch {}
+  try { Invoke-RestMethod 'http://127.0.0.1:8780/api/workflows?limit=1' -TimeoutSec 3 | Out-Null; $wf = 'yes' } catch {}
   Write-Host 'Backend restarted and healthy.' -ForegroundColor Green
   Write-Host ('Workflows tab ready: ' + $wf) -ForegroundColor Green
   Write-Host ''

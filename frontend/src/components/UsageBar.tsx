@@ -3,7 +3,9 @@ import { Check, Gauge, Loader2, LogIn, RefreshCw, X } from "lucide-react";
 import { api } from "../api/client";
 import { useStore } from "../store/useStore";
 import type { UsageAccount, UsageSummary } from "../types";
+import { ACCOUNT_EVENT } from "./ClaudeAccounts";
 import { CodexSignIn, useCodex } from "./CodexPanel";
+import { CommandProgress } from "./CommandProgress";
 import { cls, Meter, meterFill, meterTone, pollWhileVisible } from "./ui";
 
 const fmtDur = (s: number) => {
@@ -166,6 +168,12 @@ export function UsageLimitsBar({ className, cli }: { className?: string; cli?: b
   }, [provider, nonce]);
   useEffect(() => pollWhileVisible(() => setNow(Date.now()), 30000), []);
 
+  useEffect(() => {                     // another Claude account: its numbers, not the old ones
+    const changed = () => setNonce((n) => n + 1);
+    window.addEventListener(ACCOUNT_EVENT, changed);
+    return () => window.removeEventListener(ACCOUNT_EVENT, changed);
+  }, []);
+
   // A stored choice that no longer exists falls back to Auto.
   useEffect(() => {
     if (provider !== "auto" && accounts !== FALLBACK_ACCOUNTS && !accounts.some((a) => a.id === provider)) pick("auto");
@@ -255,6 +263,7 @@ export function UsageLimitsBar({ className, cli }: { className?: string; cli?: b
           {usage?.stale && <span className="text-muted/60" title={usage.error || ""}>[cached]</span>}
           {connectButton}
           {refreshButton}
+          <CommandProgress cli showIdle className="ml-auto" />
         </div>
         {panel}
       </div>
@@ -319,6 +328,7 @@ export function UsageLimitsBar({ className, cli }: { className?: string; cli?: b
             );
           })
         )}
+        <CommandProgress showIdle className="ml-auto" />
       </div>
       {panel}
     </div>

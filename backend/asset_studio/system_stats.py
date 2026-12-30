@@ -29,7 +29,7 @@ def _nvidia_smi_path() -> str | None:
 # nvidia-smi can stall for seconds under GPU load; cache its result briefly so the 2s stats
 # broadcaster + the /system endpoints + job preflight never pile up overlapping nvidia-smi calls.
 _GPU_CACHE: dict = {"t": 0.0, "v": []}
-_GPU_TTL = 1.5
+_GPU_TTL = 5.0      # each reading starts a process; CPU and RAM stay at 2 s
 
 
 def _gpu_stats() -> list[GPUStat]:

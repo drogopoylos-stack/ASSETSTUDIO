@@ -210,7 +210,7 @@ def _relaunch() -> None:
 
     Windows `execv` is not the image replacement it is on POSIX: the C runtime creates a new
     process and then exits this one, so the two overlap and the replacement can reach bind()
-    while this process still owns port 8778. (This codebase already records execv misbehaving on
+    while this process still owns port 8780. (This codebase already records execv misbehaving on
     Windows, in tools/browse.py, where it mangles a path with spaces.)
 
     A detached spawn makes the order explicit. The child is created, this process exits at once

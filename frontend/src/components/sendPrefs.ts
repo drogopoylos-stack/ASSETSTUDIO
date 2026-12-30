@@ -79,16 +79,26 @@ export function folderAgent(pid: string, r: Reader | null = store()): string {
   return pinnedAgent(pid, r) || r.getItem("cc-agent") || "claude";
 }
 
+/** Fired after the chat box writes a choice, so a reader on the same page (the header's model
+ *  badge) shows it at once. localStorage's own "storage" event only reaches OTHER windows. */
+export const PREFS_EVENT = "cc-prefs-change";
+const changed = () => {
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function")
+    window.dispatchEvent(new Event(PREFS_EVENT));
+};
+
 export function writePref(kind: string, pid: string, a: string, v: string, w: Writer | null = store()) {
   if (!w) return;
   w.setItem(`cc-${kind}-${a}`, v);              // this agent's default everywhere
   if (pid) w.setItem(prefKey(kind, pid, a), v); // and pinned to this folder
+  changed();
 }
 
 export function writeEffort(pid: string, a: string, m: string, v: string, w: Writer | null = store()) {
   if (!w) return;
   writePref("effort", pid, a, v, w);                 // the agent-wide fallback
   if (pid) w.setItem(effortKey(pid, a, m), v);       // and this model's own level
+  changed();
 }
 
 export type SendSettings = {

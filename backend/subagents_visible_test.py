@@ -62,7 +62,9 @@ def helper(aid, quiet_s, shape="foreground", finished=False, meta=True):
 
 
 def answer(aid, with_record=False):
-    line = {"type": "user", "timestamp": "2026-11-04T10:00:00.000Z", "message": {"role": "user",
+    # now, as the CLI writes it: with a fixed date the answer becomes older than the helper's own writes
+    at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+    line = {"type": "user", "timestamp": at, "message": {"role": "user",
             "content": [{"type": "tool_result", "tool_use_id": "toolu_" + aid, "content": "Interrupted"}]}}
     if with_record:
         line["toolUseResult"] = {"agentId": aid, "status": "completed", "agentType": "general-purpose"}

@@ -49,6 +49,9 @@ _MODEL_TIER: list[tuple[str, str]] = [
     ("claude-mythos-5-1", "tier_10_50_cr025"),
     ("claude-fable-5", "tier_10_50"),
     ("claude-mythos-5", "tier_10_50"),
+    # Opus 5.6 (released 2026-12-21, CLI 2.1.354) has the same rate card as Opus 5.5:
+    # $4 / $20, cache writes $5 and $8, cache reads $0.20 (platform.claude.com, 2026-12-23).
+    ("claude-opus-5-6", "tier_4_20_cr020"),
     ("claude-opus-5-5", "tier_4_20_cr020"),
     ("claude-opus-5", "tier_5_25"),
     ("claude-opus-4-8", "tier_5_25"),
@@ -57,6 +60,7 @@ _MODEL_TIER: list[tuple[str, str]] = [
     ("claude-opus-4-5", "tier_5_25"),
     ("claude-opus-4-1", "tier_15_75"),
     ("claude-opus-4-0", "tier_15_75"),
+    ("claude-sonnet-5-6", "tier_2_10_cr010"),     # the same card as Sonnet 5.5
     ("claude-sonnet-5-5", "tier_2_10_cr010"),
     ("claude-sonnet-5", "tier_2_10"),
     ("claude-sonnet-4-6", "tier_3_15"),

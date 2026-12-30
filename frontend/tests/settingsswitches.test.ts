@@ -54,7 +54,7 @@ ok("it says a new skill arrives off", /arrives <span[^>]*>off<\/span>/.test(sett
 const ids = Array.from(settings.matchAll(/^\s{4}id: "([a-z]+)", label:/gm)).map((m) => m[1]);
 ok("every pane id is unique", new Set(ids).size === ids.length, ids.join(", "));
 ok("the panes are the Light ones",
-   ids.join(",") === "general,models,plugins,skills,cost,planning,agents", ids.join(", "));
+   ids.join(",") === "general,phone,models,plugins,skills,cost,planning,agents", ids.join(", "));
 
 // ---------------------------------------------------------------- finding one
 

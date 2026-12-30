@@ -156,16 +156,16 @@ ok("the guard stands aside for a target that claimed the drag",
    /if \(e\.defaultPrevented\) return;/.test(ws));
 ok("...and tells the truth where nothing wants it", /dropEffect = "none"/.test(ws));
 
-// 3. THE PINNED STRIP. Every WorkspaceTree row calls preventDefault on dragover so one row can
-//    be dropped on another to reorder it. Claiming EVERY drag that way is what made a folder
-//    unusable over the pinned strip: the cursor said yes, and the row's drop handler - which
-//    only knows how to reorder - had no row to move and did nothing at all.
+// 3. THE PROJECT LIST. Its lists (a category, the pinned ones) take a project that is dropped on
+//    them. Claiming EVERY drag that way is what made a folder from Windows unusable over the pinned
+//    strip: the cursor said yes, and the drop handler - which only knows how to move a project -
+//    did nothing at all. So a list claims a drag only when it carries a project, and a row none.
+const zones = readFileSync(join(process.cwd(), "src", "components", "ProjectGroups.tsx"), "utf8");
+ok("a project list claims a drag only when it carries a project",
+   /if \(!e\.dataTransfer\.types\.includes\(dragType\)\) return;\s*e\.preventDefault\(\);/.test(zones));
+ok("...and the same for its drop", /const target=point\(e\);\s*setLine\(null\);\s*if\(!target\)return;/.test(zones));
 const tree = readFileSync(join(process.cwd(), "src", "components", "WorkspaceTree.tsx"), "utf8");
-ok("a row claims a drag only while a row is being dragged",
-   /onDragOver=\{d\?\.path \?/.test(tree),
-   (tree.match(/onDragOver=\{[^\n]*/) || ["?"])[0]);
-ok("...and the same for its drop", /onDrop=\{d\?\.path \?/.test(tree),
-   (tree.match(/onDrop=\{[^\n]*/) || ["?"])[0]);
+ok("a row leaves every drag to the list around it", !/onDragOver=|onDrop=/.test(tree));
 
 // 4. ONE TARGET FOR THE WHOLE COLUMN, so the pinned strip, the header, the workspace button and
 //    the gaps between them all behave the same instead of being four separate discoveries.

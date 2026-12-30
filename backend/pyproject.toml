@@ -20,6 +20,7 @@ dependencies = [
     "python-dotenv>=1",
     "watchfiles>=0.24",
     "pywinpty>=2.0 ; sys_platform == 'win32'",
+    "cryptography>=43",
 ]
 
 [tool.setuptools.packages.find]

@@ -218,16 +218,18 @@ _CODEX_TOOL_TOKENS = 8000    # Codex: tokens of one tool output kept in the cont
 
 
 def bash_output_chars() -> int:
-    """Claude's `bashOutputMaxChars` while BOOST is on, else 0 (= the CLI default, 30000).
+    """Claude's `bashOutputMaxChars`: `cc_bash_output_chars` (this limit alone), else BOOST's own
+    while BOOST is on, else 0 (= the CLI default, 30000).
 
     Lossless: the CLI saves the output past the limit to a file and gives the model the path."""
-    if not enabled() or not settings.get("boost_tool_output", True):
-        return 0
+    n = settings.get("cc_bash_output_chars")
+    if not n and enabled() and settings.get("boost_tool_output", True):
+        n = settings.get("boost_bash_chars", _BASH_CHARS)
     try:
-        n = int(settings.get("boost_bash_chars", _BASH_CHARS))
+        n = int(n or 0)
     except (TypeError, ValueError):
         n = _BASH_CHARS
-    return max(4000, min(128000, n))
+    return max(4000, min(128000, n)) if n else 0
 
 
 def codex_tool_tokens() -> int:

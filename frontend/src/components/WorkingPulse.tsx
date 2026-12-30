@@ -11,8 +11,12 @@ const fmtTime = (s: number) => (s >= 60 ? `${Math.floor(s / 60)}m ${Math.floor(s
 // `projectId` it polls /live fast and shows the REAL current activity (Thinking /
 // Editing X / Running …), a ticking elapsed timer, and tokens that update as Claude
 // generates (from --include-partial-messages) — not a delayed per-block guess.
-export function WorkingPulse({ working, projectId, className }: {
+export function WorkingPulse({ working, projectId, className, capsule }: {
   working?: boolean; projectId?: string; className?: string;
+  /** The pane-header form: a pill with a hard maximum width whose text is cut with "…".
+   *  Without it the activity line ("Running: curl -s -X POST http://…") had no limit, and in a
+   *  smaller window it pushed the rest of the header out (2026-11-22). */
+  capsule?: boolean;
 }) {
   const [live, setLive] = useState<boolean>(!!working);
   const [tokens, setTokens] = useState(0);
@@ -99,23 +103,25 @@ export function WorkingPulse({ working, projectId, className }: {
       </span>
     );
   return (
-    <span className={cls("inline-flex items-center gap-2 text-[11px] whitespace-nowrap", className)}
-      title="Live — what Claude is doing right now">
+    <span className={cls("inline-flex items-center gap-2 text-[11px] whitespace-nowrap",
+      capsule && "min-w-0 max-w-[340px] h-5 px-2 rounded-full border border-brand/30 bg-brand/[0.08]", className)}
+      title={capsule && activity ? `Live — ${activity}` : "Live — what Claude is doing right now"}>
       {live && (
-        <span className="inline-flex items-center gap-1.5 text-brand">
+        <span className={cls("inline-flex items-center gap-1.5 text-brand", capsule && "min-w-0")}>
           {/* the CLI skin prints its own ✻ in front of this line, so the dot is hidden there
               (index.css) — two spinners for one turn read as two things happening */}
           <span data-pulse-dot className="relative flex h-2 w-2 shrink-0">
             <span className="absolute inline-flex h-full w-full rounded-full bg-brand opacity-60 animate-ping" />
             <span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />
           </span>
-          <span className="font-medium">{activity || "Working"}</span><span className="animate-pulse">…</span>
-          {hasLive && elapsed > 0 && <span className="text-muted/70 font-mono">· {fmtTime(elapsed)}</span>}
-          {hasLive && tokens > 0 && <span className="text-muted font-mono">· {fmtTok(tokens)} tok</span>}
+          <span className={cls("font-medium", capsule && "truncate min-w-0")}>{activity || "Working"}</span>
+          {!capsule && <span className="animate-pulse">…</span>}
+          {hasLive && elapsed > 0 && <span className="text-muted/70 font-mono shrink-0">· {fmtTime(elapsed)}</span>}
+          {hasLive && tokens > 0 && <span className={cls("text-muted font-mono shrink-0", capsule && "hidden 2xl:inline")}>· {fmtTok(tokens)} tok</span>}
         </span>
       )}
       {agents >= 1 && (
-        <span className="relative inline-flex items-center gap-1 text-brand">
+        <span className="relative inline-flex items-center gap-1 text-brand shrink-0">
           {spawn > 0 && (
             <span key={spawn} className="agent-spawn-fly absolute -left-3 -bottom-3 pointer-events-none text-ok"><Bot size={12} /></span>
           )}

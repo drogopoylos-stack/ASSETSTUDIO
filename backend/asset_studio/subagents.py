@@ -1231,10 +1231,15 @@ def running_everywhere() -> dict:
     hit = _every_cache.get("out")
     if hit is not None and now - float(_every_cache.get("at") or 0) < _EVERY_TTL:
         return hit
-    # Work handed to ANOTHER engine — a GPT picture, a ComfyUI build — is a delegation of this
-    # conversation and it is counted in the badge, so it has to be listed here too or the two
-    # disagree again. Its feed is known without reading anything.
+    # A task given to ANOTHER agent (delegation.py) is a delegation of this conversation and it is
+    # counted in the badge, so it has to be listed here too or the two disagree again. Its feed is
+    # known without reading anything.
     delegating: set = set()
+    try:
+        from . import delegation
+        delegating = set(delegation.running_counts())
+    except Exception:
+        pass
     from . import cli_agents
     rows: list[dict] = []
     for fid in _feed_universe():
@@ -1314,7 +1319,7 @@ def _symbols_for(root: str, paths: list) -> dict:
         return out
     for p in list(paths)[:12]:
         try:
-            r = httpx.get("http://127.0.0.1:8778/api/graphify/query",
+            r = httpx.get("http://127.0.0.1:8780/api/graphify/query",
                           params={"root": root, "q": os.path.basename(p)}, timeout=1.5)
             names = [m.get("name", "") for m in (r.json().get("same_file") or [])
                      if isinstance(m, dict) and m.get("name")]
